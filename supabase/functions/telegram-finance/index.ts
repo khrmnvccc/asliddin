@@ -7,7 +7,7 @@ const REFERRAL_CODES = "finance_referral_codes";
 const REFERRALS = "finance_referrals";
 const REFERRAL_ADMINS = "finance_referral_payout_admins";
 // Bump APP_VERSION on each site release: a new URL makes Telegram load the fresh page instead of its cached copy.
-const APP_VERSION = "20261130d";
+const APP_VERSION = "20261130e";
 const APP_URL = `${Deno.env.get("APP_URL") || "https://khrmnvccc.github.io/asliddin/"}?v=${APP_VERSION}`;
 const LOGIN_DOMAIN = "khrmnvccc.github.io";
 const REFERRAL_REWARD = 10000;
@@ -173,6 +173,27 @@ type CardOpts = { image?: string; open?: string; label?: string; app?: boolean }
 function appLink(open?: string) {
   return open ? `${APP_URL}&open=${encodeURIComponent(open)}` : APP_URL;
 }
+// Sends a picture with a caption; reuses Telegram's file id after the first upload.
+async function sendPhotoCached(botToken: string, chatId: string, image: string, caption: string, extra: Record<string, unknown> = {}) {
+  if (caption.length > 1024) return false;
+  await loadImgIds();
+  const url = `${IMG_BASE}${image}.jpg`;
+  for (const photo of IMG_IDS[url] ? [IMG_IDS[url], url] : [url]) {
+    const r = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, photo, caption, parse_mode: "HTML", ...extra }),
+    }).catch(() => null);
+    if (!r?.ok) { if (photo !== url) delete IMG_IDS[url]; continue; }
+    if (photo === url) {
+      const sizes = (await r.json().catch(() => null))?.result?.photo;
+      const id = Array.isArray(sizes) ? sizes[sizes.length - 1]?.file_id : null;
+      if (id) { IMG_IDS[url] = id; await saveImgIds(); }
+    }
+    return true;
+  }
+  return false;
+}
 async function sendCard(botToken: string, chatId: string | null | undefined, text: string, opts: CardOpts = {}) {
   if (!chatId) return false;
   const rows: { text: string; web_app: { url: string } }[][] = [];
@@ -180,24 +201,7 @@ async function sendCard(botToken: string, chatId: string | null | undefined, tex
   if (opts.app !== false) rows.push([{ text: "📒 Ilovani ochish", web_app: { url: APP_URL } }]);
   const reply_markup = rows.length ? { inline_keyboard: rows } : undefined;
   try {
-    if (opts.image && text.length <= 1024) {
-      await loadImgIds();
-      const url = `${IMG_BASE}${opts.image}.jpg`;
-      for (const photo of IMG_IDS[url] ? [IMG_IDS[url], url] : [url]) {
-        const r = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ chat_id: chatId, photo, caption: text, parse_mode: "HTML", reply_markup }),
-        });
-        if (!r.ok) { if (photo !== url) delete IMG_IDS[url]; continue; }
-        if (photo === url) {
-          const sizes = (await r.json().catch(() => null))?.result?.photo;
-          const id = Array.isArray(sizes) ? sizes[sizes.length - 1]?.file_id : null;
-          if (id) { IMG_IDS[url] = id; await saveImgIds(); }
-        }
-        return true;
-      }
-    }
+    if (opts.image && await sendPhotoCached(botToken, chatId, opts.image, text, reply_markup ? { reply_markup } : {})) return true;
     const r = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -329,7 +333,7 @@ async function notifyChanges(botToken: string, chat: string, prev: any, next: an
 
 // How each bot message looks: picture ("auto" = by record type, "" = none), item button and app button.
 const STYLE_KEY = "tpl_style";
-const IMAGES = ["income", "expense", "debt", "payment", "reminder", "deleted"];
+const IMAGES = ["income", "expense", "debt", "payment", "reminder", "deleted", "welcome", "ready"];
 type TplStyle = { image: string; button: boolean; label: string; app: boolean };
 const REMIND_STYLE: TplStyle = { image: "reminder", button: true, label: "🤝 Qarzni ko'rish", app: true };
 const DEFAULT_STYLE: Record<string, TplStyle> = {
@@ -509,7 +513,7 @@ async function sessionFor(supabaseUrl: string, serviceKey: string, publishableKe
 }
 
 // The bot opens an account for anyone who shares their own phone number. The login is the number.
-async function registerByContact(db: string, headers: Record<string, string>, supabaseUrl: string, serviceKey: string, botToken: string, from: any, contact: any, reply: (text: string, extra?: Record<string, unknown>) => Promise<unknown>) {
+async function registerByContact(db: string, headers: Record<string, string>, supabaseUrl: string, serviceKey: string, botToken: string, from: any, contact: any, reply: (text: string, extra?: Record<string, unknown>) => Promise<unknown>, photoReply: (image: string, text: string, extra?: Record<string, unknown>) => Promise<unknown> = (_i, t, e) => reply(t, e)) {
   const chatId = String(from.id);
   if (String(contact?.user_id || "") !== chatId) return reply("Iltimos, pastdagi tugma orqali <b>o'zingizning</b> raqamingizni yuboring.", { reply_markup: CONTACT_KEYBOARD });
   const login = String(contact.phone_number || "").replace(/\D/g, "").slice(0, 20);
@@ -532,7 +536,7 @@ async function registerByContact(db: string, headers: Record<string, string>, su
   const created_text = tpl(await loadTemplates(db, headers), "account_created", { ism: name, login, parol: password });
   // The login and password must reach the user even if the edited text dropped them.
   const creds = created_text.includes(password) ? "" : `\n\nLogin: <code>${login}</code>\nParol: <code>${password}</code>`;
-  return reply(`${created_text}${creds}\n\n${HELP_TEXT}`, { reply_markup: { inline_keyboard: [APP_BUTTON] } });
+  return photoReply("ready", `${created_text}${creds}\n\n${HELP_TEXT}`, { reply_markup: { inline_keyboard: [APP_BUTTON] } });
 }
 const HELP_TEXT = [
   "✍️ <b>Kirim va xarajatni shu yerga yozing</b> — ilovani ochish shart emas.",
@@ -587,9 +591,10 @@ async function handleTelegramUpdate(update: any, supabaseUrl: string, serviceKey
   if (message && message.chat?.type !== "private") return;
   const chatId = String(from.id);
   const reply = (text: string, extra: Record<string, unknown> = {}) => tgCall(botToken, "sendMessage", { chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true, ...extra });
+  const photoReply = async (image: string, text: string, extra: Record<string, unknown> = {}) => (await sendPhotoCached(botToken, chatId, image, text, extra)) || reply(text, extra);
 
   const text = String(message?.text || message?.caption || "").trim();
-  if (message?.contact) return registerByContact(db, headers, supabaseUrl, serviceKey, botToken, from, message.contact, reply);
+  if (message?.contact) return registerByContact(db, headers, supabaseUrl, serviceKey, botToken, from, message.contact, reply, photoReply);
   if (message && /^\/(start|help|yordam)\b/i.test(text)) {
     const code = (text.match(/^\/start\s+ref_?([A-Z2-9]{8})\b/i)?.[1] || "").toUpperCase();
     let invited = false;
@@ -607,8 +612,8 @@ async function handleTelegramUpdate(update: any, supabaseUrl: string, serviceKey
     }
     const intro = invited ? "Siz do'stingiz taklifi bilan keldingiz 🎁\n\n" : "";
     const hasAccount = !!(await restJson(`${db}/${TABLE}?telegram_chat_id=eq.${encodeURIComponent(chatId)}&select=user_id&limit=1`, headers).catch(() => []))?.length;
-    if (!hasAccount) return reply(`${intro}${tpl(await loadTemplates(db, headers), "welcome", { ism: String(from.first_name || "").slice(0, 40) || "do'stim" })}`, { reply_markup: CONTACT_KEYBOARD });
-    return reply(`👋 Assalomu alaykum!\n\n${intro}${HELP_TEXT}`, { reply_markup: { inline_keyboard: [APP_BUTTON] } });
+    if (!hasAccount) return photoReply("welcome", `${intro}${tpl(await loadTemplates(db, headers), "welcome", { ism: String(from.first_name || "").slice(0, 40) || "do'stim" })}`, { reply_markup: CONTACT_KEYBOARD });
+    return photoReply("welcome", `👋 Assalomu alaykum!\n\n${intro}${HELP_TEXT}`, { reply_markup: { inline_keyboard: [APP_BUTTON] } });
   }
 
   const account = (await restJson(`${db}/${TABLE}?telegram_chat_id=eq.${encodeURIComponent(chatId)}&select=user_id,state,expires_at&order=updated_at.desc&limit=1`, headers))?.[0];
