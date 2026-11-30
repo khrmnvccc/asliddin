@@ -7,7 +7,7 @@ const REFERRAL_CODES = "finance_referral_codes";
 const REFERRALS = "finance_referrals";
 const REFERRAL_ADMINS = "finance_referral_payout_admins";
 // Bump APP_VERSION on each site release: a new URL makes Telegram load the fresh page instead of its cached copy.
-const APP_VERSION = "20261201g";
+const APP_VERSION = "20261201h";
 const APP_URL = `${Deno.env.get("APP_URL") || "https://khrmnvccc.github.io/asliddin/"}?v=${APP_VERSION}`;
 const LOGIN_DOMAIN = "khrmnvccc.github.io";
 const REFERRAL_REWARD = 10000;
@@ -417,6 +417,45 @@ function debtReminderText(rows: TemplateRows, debt: any, remaining: number, days
   return tpl(rows, key, { kun: String(Math.abs(daysLeft)), holat, kim: who, summa: som(remaining), muddat: dmy(debt.due) });
 }
 
+// Monthly budget alerts (80% and over the limit) and reminders for regular payments.
+// Each alert is claimed in debt_reminder_deliveries, so it goes out once per month.
+type Deliver = (id: string, date: string, type: string, text: string | null, card?: CardOpts) => Promise<void>;
+async function budgetAndRecurring(account: any, deliver: Deliver, prefs: any) {
+  const state = account.state || {};
+  const now = tashkentParts();
+  const ym = now.day.slice(0, 7), todayDay = Number(now.day.slice(8, 10));
+  const strip = (c: string) => String(c || "").replace(/^\p{Extended_Pictographic}[\u200d\p{Extended_Pictographic}\ufe0f]*\s*/u, "");
+  const budgets = state.budgets && typeof state.budgets === "object" ? state.budgets : {};
+  if (state.budAlert !== false) {
+    for (const [cat, raw] of Object.entries(budgets)) {
+      const limit = Number(raw);
+      if (!(limit > 0)) continue;
+      const spent = (state.tx || []).filter((x: any) => x?.type === "out" && x.cat === cat && String(x.date || "").startsWith(ym)).reduce((a: number, x: any) => a + Number(x.amt || 0), 0);
+      const p = spent / limit;
+      if (p < 0.8) continue;
+      const over = p >= 1;
+      const text = over
+        ? `⚠️ <b>Byudjet oshdi: ${html(strip(cat))}</b>\n\nBu oy limit ${som(limit)} edi, ${som(spent)} sarflandi (${Math.round(p * 100)}%).`
+        : `📊 <b>Byudjet: ${html(strip(cat))}</b>\n\nBu oy limitning ${Math.round(p * 100)}% i ishlatildi: ${som(spent)} / ${som(limit)}.\nQolgan: ${som(limit - spent)}.`;
+      await deliver(`bud:${cat}`.slice(0, 200), `${ym}-01`, over ? "budget_100" : "budget_80", text, { image: "reminder", open: "bud", label: "📊 Byudjetni ko'rish" });
+    }
+  }
+  if (state.recAlert === false || !Array.isArray(state.rec)) return;
+  if (now.hour < Number(String(prefs.time || "09:00").slice(0, 2))) return;
+  const [y, m] = ym.split("-").map(Number);
+  const monthDays = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  for (const r of state.rec) {
+    if (!r?.id || r.last === ym || !(Number(r.amt) > 0)) continue;
+    const day = Math.min(Math.max(1, Number(r.day) || 1), monthDays);
+    const left = day - todayDay;
+    if (left > 1 || left < -3) continue;
+    const due = `${ym}-${String(day).padStart(2, "0")}`;
+    const when = left === 1 ? "ertaga" : left === 0 ? "bugun" : `${due.split("-").reverse().join(".")} da`;
+    const text = `🔁 <b>Doimiy to'lov: ${html(r.name || strip(r.cat))}</b>\n\n${som(Number(r.amt))} ${when} to'lanishi kerak.\nTo'lagach ilovada «Yozish» tugmasini bosing.`;
+    await deliver(`rec:${r.id}`.slice(0, 200), due, left === 1 ? "rec_before" : "rec_due", text, { image: "reminder", open: "rec", label: "🔁 Doimiy to'lovlar" });
+  }
+}
+
 async function sendDebtReminders(supabaseUrl: string, serviceKey: string, botToken: string) {
   const db = `${supabaseUrl.replace(/\/$/, "")}/rest/v1`;
   const headers = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" };
@@ -442,7 +481,7 @@ async function sendDebtReminders(supabaseUrl: string, serviceKey: string, botTok
       for (const row of rows || []) deliveries.add(`${row.debt_id}|${row.due_date}|${row.reminder_type}`);
     };
     let loaded = false;
-    const deliver = async (debtId: string, dueDate: string, type: string, text: string | null) => {
+    const deliver = async (debtId: string, dueDate: string, type: string, text: string | null, card?: CardOpts) => {
       if (!text) return;
       if (!loaded) { await loadDeliveries(); loaded = true; }
       if (deliveries.has(`${debtId}|${dueDate}|${type}`)) return;
@@ -451,12 +490,14 @@ async function sendDebtReminders(supabaseUrl: string, serviceKey: string, botTok
       if (!claim.ok || !(await claim.json()).length) return;
       deliveries.add(`${debtId}|${dueDate}|${type}`);
       const key = type.startsWith("before") ? "debt_before" : type === "due_today" ? "debt_due" : "debt_overdue";
-      if (await sendCard(botToken, account.telegram_chat_id, text, styled(styles[key], { image: "reminder", open: `debt:${debtId}`, label: "🤝 Qarzni ko'rish" }))) sent++;
+      if (await sendCard(botToken, account.telegram_chat_id, text, card ?? styled(styles[key], { image: "reminder", open: `debt:${debtId}`, label: "🤝 Qarzni ko'rish" }))) sent++;
       else await fetch(`${db}/${REMINDERS}?user_id=eq.${encodeURIComponent(account.user_id)}&debt_id=eq.${encodeURIComponent(debtId)}&due_date=eq.${dueDate}&reminder_type=eq.${type}`, { method: "DELETE", headers });
     };
 
     // Blocked accounts get nothing.
     if (account.expires_at && Date.parse(account.expires_at) <= Date.now()) return;
+
+    await budgetAndRecurring(account, deliver, prefs);
 
     // Reminders are on unless the user turned them off.
     if (prefs.enabled === false) return;
@@ -1068,6 +1109,24 @@ Deno.serve(async (req) => {
       if (!chat) return response({ ok: false, error: "Telegram ulanmagan. Ilovani bot ichida oching." }, 400);
       const ok = await sendTelegram(botToken, chat, tpl(await loadTemplates(root, dbHeaders), "test_reminder", {}));
       if (!ok) return response({ ok: false, error: "Bot xabar yubora olmadi. Botga /start yuboring va qayta urinib ko'ring." }, 400);
+      return response({ ok: true });
+    }
+    if (body.action === "send_file") {
+      // Sends a report the app made (Excel/PDF) to the user's own Telegram chat.
+      if (!botToken) return response({ ok: false, error: "Telegram bot serverda sozlanmagan." }, 503);
+      const chat = accountRows[0]?.telegram_chat_id;
+      if (!chat) return response({ ok: false, error: "Telegram ulanmagan." }, 400);
+      const name = String(body.name || "");
+      const data = String(body.data || "");
+      if (!/^[\w .()'-]{1,80}\.(csv|pdf)$/i.test(name) || !data || data.length > 4_000_000) return response({ ok: false, error: "Fayl noto'g'ri." }, 400);
+      let bytes: Uint8Array;
+      try { bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0)); } catch { return response({ ok: false, error: "Fayl noto'g'ri." }, 400); }
+      const form = new FormData();
+      form.append("chat_id", String(chat));
+      form.append("caption", String(body.caption || "").slice(0, 900));
+      form.append("document", new Blob([bytes], { type: name.endsWith(".pdf") ? "application/pdf" : "text/csv" }), name);
+      const r = await fetch(`https://api.telegram.org/bot${botToken}/sendDocument`, { method: "POST", body: form }).catch(() => null);
+      if (!r?.ok) return response({ ok: false, error: "Bot faylni yubora olmadi." }, 400);
       return response({ ok: true });
     }
     if (body.action === "link_telegram") {
