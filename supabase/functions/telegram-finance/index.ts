@@ -7,7 +7,7 @@ const REFERRAL_CODES = "finance_referral_codes";
 const REFERRALS = "finance_referrals";
 const REFERRAL_ADMINS = "finance_referral_payout_admins";
 // Bump APP_VERSION on each site release: a new URL makes Telegram load the fresh page instead of its cached copy.
-const APP_VERSION = "20261130a";
+const APP_VERSION = "20261130b";
 const APP_URL = `${Deno.env.get("APP_URL") || "https://khrmnvccc.github.io/asliddin/"}?v=${APP_VERSION}`;
 const LOGIN_DOMAIN = "khrmnvccc.github.io";
 const REFERRAL_REWARD = 10000;
@@ -146,6 +146,36 @@ async function sendTelegram(botToken: string, chatId: string | null | undefined,
   } catch { return false; }
 }
 
+// A notification with a header picture and buttons that open the app on the right record.
+// Falls back to a plain message if Telegram cannot fetch the picture.
+const IMG_BASE = "https://raw.githubusercontent.com/khrmnvccc/asliddin/main/img/";
+type CardOpts = { image?: string; open?: string; label?: string };
+function appLink(open?: string) {
+  return open ? `${APP_URL}&open=${encodeURIComponent(open)}` : APP_URL;
+}
+async function sendCard(botToken: string, chatId: string | null | undefined, text: string, opts: CardOpts = {}) {
+  if (!chatId) return false;
+  const rows = [[{ text: opts.label || "📒 Ilovani ochish", web_app: { url: appLink(opts.open) } }]];
+  if (opts.label) rows.push([{ text: "📒 Ilovani ochish", web_app: { url: APP_URL } }]);
+  const reply_markup = { inline_keyboard: rows };
+  try {
+    if (opts.image && text.length <= 1024) {
+      const r = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ chat_id: chatId, photo: `${IMG_BASE}${opts.image}.jpg`, caption: text, parse_mode: "HTML", reply_markup }),
+      });
+      if (r.ok) return true;
+    }
+    const r = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML", reply_markup }),
+    });
+    return r.ok;
+  } catch { return false; }
+}
+
 function html(value: unknown) {
   return String(value ?? "").replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c] as string));
 }
@@ -203,7 +233,7 @@ async function loadTemplates(db: string, headers: Record<string, string>): Promi
 }
 // Notifies the user in Telegram about what changed in the app (added/edited/deleted records).
 // deno-lint-ignore no-explicit-any
-function stateEvents(prev: any, next: any): [string, Record<string, string>][] {
+function stateEvents(prev: any, next: any): [string, Record<string, string>, CardOpts][] {
   // deno-lint-ignore no-explicit-any
   const byId = (a: any) => new Map<string, any>((Array.isArray(a) ? a : []).filter((x: any) => x?.id != null).map((x: any) => [String(x.id), x]));
   const money = (n: unknown) => som(Number(n) || 0);
@@ -214,29 +244,34 @@ function stateEvents(prev: any, next: any): [string, Record<string, string>][] {
   const left = (d: any) => Math.max(0, Number(d.amt) - (Array.isArray(d.pays) ? d.pays.reduce((s: number, p: any) => s + (Number(p?.a) || 0), 0) : 0));
   // deno-lint-ignore no-explicit-any
   const dv = (d: any, summa?: number) => ({ holat: d.kind === "g" ? "Qarz berdingiz" : "Qarz oldingiz", kim: String(d.name || ""), summa: money(summa ?? d.amt), qolgan: left(d) ? money(left(d)) : "0 so'm ✅", muddat: isoDay(d.due) });
-  const out: [string, Record<string, string>][] = [];
+  const out: [string, Record<string, string>, CardOpts][] = [];
+  // deno-lint-ignore no-explicit-any
+  const txo = (t: any): CardOpts => ({ image: t.type === "in" ? "income" : "expense", open: `tx:${t.id}`, label: "🧾 Yozuvni ko'rish" });
+  // deno-lint-ignore no-explicit-any
+  const debto = (d: any, image = "debt"): CardOpts => ({ image, open: `debt:${d.id}`, label: "🤝 Qarzni ko'rish" });
+  const gone = (open: string, label: string): CardOpts => ({ image: "deleted", open, label });
   const ot = byId(prev?.tx), nt = byId(next?.tx);
   for (const [id, t] of nt) {
     const o = ot.get(id);
-    if (!o) out.push(["tx_added", txv(t)]);
-    else if (o.amt !== t.amt || o.type !== t.type || o.cat !== t.cat || o.date !== t.date || (o.note || "") !== (t.note || "")) out.push(["tx_edited", txv(t)]);
+    if (!o) out.push(["tx_added", txv(t), txo(t)]);
+    else if (o.amt !== t.amt || o.type !== t.type || o.cat !== t.cat || o.date !== t.date || (o.note || "") !== (t.note || "")) out.push(["tx_edited", txv(t), txo(t)]);
   }
-  for (const [id, t] of ot) if (!nt.has(id)) out.push(["tx_deleted", txv(t)]);
+  for (const [id, t] of ot) if (!nt.has(id)) out.push(["tx_deleted", txv(t), gone("txlist", "📋 Tarixni ko'rish")]);
   const od = byId(prev?.debts), nd = byId(next?.debts);
   for (const [id, d] of nd) {
     const o = od.get(id);
-    if (!o) { out.push(["debt_added", dv(d)]); continue; }
+    if (!o) { out.push(["debt_added", dv(d), debto(d)]); continue; }
     // deno-lint-ignore no-explicit-any
     const key = (p: any) => `${p?.d}|${p?.a}`;
     const before = (Array.isArray(o.pays) ? o.pays : []).map(key), after = (Array.isArray(d.pays) ? d.pays : []).map(key);
     const pending = [...before];
     for (const k of after) {
       const i = pending.indexOf(k);
-      if (i >= 0) pending.splice(i, 1); else out.push(["pay_added", dv(d, Number(k.split("|")[1]))]);
+      if (i >= 0) pending.splice(i, 1); else out.push(["pay_added", dv(d, Number(k.split("|")[1])), debto(d, "payment")]);
     }
-    for (const k of pending) out.push(["pay_deleted", dv(d, Number(k.split("|")[1]))]);
+    for (const k of pending) out.push(["pay_deleted", dv(d, Number(k.split("|")[1])), debto(d, "deleted")]);
   }
-  for (const [id, d] of od) if (!nd.has(id)) out.push(["debt_deleted", dv(d)]);
+  for (const [id, d] of od) if (!nd.has(id)) out.push(["debt_deleted", dv(d), gone("debts", "🤝 Qarzlarni ko'rish")]);
   return out;
 }
 // deno-lint-ignore no-explicit-any
@@ -250,13 +285,13 @@ async function notifyChanges(botToken: string, chat: string, prev: any, next: an
     await sendTelegram(botToken, chat, `📋 <b>Ilovada ${on.length} ta o'zgarish saqlandi</b>\n\nBatafsil ilovada ko'ring.`);
     return;
   }
-  for (const [k, vars] of on) {
+  for (const [k, vars, card] of on) {
     // Drop lines whose placeholders are all empty (no note, no due date, ...).
     const text = (rows[k]?.text?.trim() || TEMPLATES[k].text).split("\n").filter((l) => {
       const keys = [...l.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]);
       return !keys.length || keys.some((x) => vars[x]);
     }).join("\n");
-    await sendTelegram(botToken, chat, renderTpl(text, vars));
+    await sendCard(botToken, chat, renderTpl(text, vars), card);
   }
 }
 
@@ -319,7 +354,7 @@ async function sendDebtReminders(supabaseUrl: string, serviceKey: string, botTok
       const claim = await fetch(`${db}/${REMINDERS}?on_conflict=user_id,debt_id,due_date,reminder_type`, { method: "POST", headers: { ...headers, Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify({ user_id: account.user_id, debt_id: debtId, due_date: dueDate, reminder_type: type }) });
       if (!claim.ok || !(await claim.json()).length) return;
       deliveries.add(`${debtId}|${dueDate}|${type}`);
-      if (await sendTelegram(botToken, account.telegram_chat_id, text)) sent++;
+      if (await sendCard(botToken, account.telegram_chat_id, text, { image: "reminder", open: `debt:${debtId}`, label: "🤝 Qarzni ko'rish" })) sent++;
       else await fetch(`${db}/${REMINDERS}?user_id=eq.${encodeURIComponent(account.user_id)}&debt_id=eq.${encodeURIComponent(debtId)}&due_date=eq.${dueDate}&reminder_type=eq.${type}`, { method: "DELETE", headers });
     };
 
