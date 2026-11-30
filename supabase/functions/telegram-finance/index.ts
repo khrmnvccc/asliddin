@@ -7,7 +7,7 @@ const REFERRAL_CODES = "finance_referral_codes";
 const REFERRALS = "finance_referrals";
 const REFERRAL_ADMINS = "finance_referral_payout_admins";
 // Bump APP_VERSION on each site release: a new URL makes Telegram load the fresh page instead of its cached copy.
-const APP_VERSION = "20261130f";
+const APP_VERSION = "20261201a";
 const APP_URL = `${Deno.env.get("APP_URL") || "https://khrmnvccc.github.io/asliddin/"}?v=${APP_VERSION}`;
 const LOGIN_DOMAIN = "khrmnvccc.github.io";
 const REFERRAL_REWARD = 10000;
@@ -691,7 +691,8 @@ async function handleTelegramUpdate(update: any, supabaseUrl: string, serviceKey
     return tgCall(botToken, "answerCallbackQuery", { callback_query_id: callback.id, text: t.type === "in" ? "Kirimga o'zgartirildi" : "Xarajatga o'zgartirildi" });
   }
 
-  if (!text) return reply(HELP_TEXT);
+  if (!text) return reply("📎 Rasm, ovozli xabar va stikerlarni hali tushunmayman.\n\nSummani matn bilan yozing, masalan: <code>50000 taksi</code>");
+  if (/^\/(yordam|help)\b/i.test(text)) return reply(HELP_TEXT, { reply_markup: { inline_keyboard: [APP_BUTTON] } });
   if (/^\/(balans|hisobot|oy)\b/i.test(text)) {
     const s = monthSummary(account.state);
     const [y, m] = s.month.split("-");
@@ -705,10 +706,11 @@ async function handleTelegramUpdate(update: any, supabaseUrl: string, serviceKey
     const lines = list.slice(-20).map((t: any) => `${t.type === "in" ? "💰 +" : "💸 −"}${som(t.amt)} · ${html(t.cat)}${t.note ? ` · ${html(String(t.note).slice(0, 30))}` : ""}`);
     return reply(`📅 <b>Bugun</b>\n\n${lines.join("\n")}`);
   }
-  if (text.startsWith("/")) return reply(HELP_TEXT);
+  if (text.startsWith("/")) return reply("Bunday buyruq yo'q.\n\n/balans — shu oy hisoboti\n/bugun — bugungi yozuvlar\n/yordam — qanday yozish kerak");
+  if (/^(salom|assalom|rahmat|raxmat|spasibo|ok|okey|xop|hop|yaxshi|zo'r|zor)\b/i.test(text.trim()) && !/\d/.test(text)) return reply("😊 Marhamat! Kirim yoki xarajatni yozib yuboring, masalan: <code>50000 taksi</code>");
 
   const parsed = parseMessage(text, Number(account.state?.rate) || 12500);
-  if (!parsed) return reply(`🤔 Summani topa olmadim.\n\n${HELP_TEXT}`);
+  if (!parsed) return reply("🤔 Bu xabarda summa topilmadi.\n\nMasalan: <code>50000 taksi</code> yoki <code>+4.5mln oylik</code>\nBatafsil: /yordam");
   const hash = await hashText(text);
   const tx = {
     id: "t" + Date.now() + Math.floor(Math.random() * 1000),
