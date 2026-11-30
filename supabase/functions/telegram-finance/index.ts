@@ -7,7 +7,7 @@ const REFERRAL_CODES = "finance_referral_codes";
 const REFERRALS = "finance_referrals";
 const REFERRAL_ADMINS = "finance_referral_payout_admins";
 // Bump APP_VERSION on each site release: a new URL makes Telegram load the fresh page instead of its cached copy.
-const APP_VERSION = "20261130b";
+const APP_VERSION = "20261130c";
 const APP_URL = `${Deno.env.get("APP_URL") || "https://khrmnvccc.github.io/asliddin/"}?v=${APP_VERSION}`;
 const LOGIN_DOMAIN = "khrmnvccc.github.io";
 const REFERRAL_REWARD = 10000;
@@ -149,15 +149,16 @@ async function sendTelegram(botToken: string, chatId: string | null | undefined,
 // A notification with a header picture and buttons that open the app on the right record.
 // Falls back to a plain message if Telegram cannot fetch the picture.
 const IMG_BASE = "https://raw.githubusercontent.com/khrmnvccc/asliddin/main/img/";
-type CardOpts = { image?: string; open?: string; label?: string };
+type CardOpts = { image?: string; open?: string; label?: string; app?: boolean };
 function appLink(open?: string) {
   return open ? `${APP_URL}&open=${encodeURIComponent(open)}` : APP_URL;
 }
 async function sendCard(botToken: string, chatId: string | null | undefined, text: string, opts: CardOpts = {}) {
   if (!chatId) return false;
-  const rows = [[{ text: opts.label || "📒 Ilovani ochish", web_app: { url: appLink(opts.open) } }]];
-  if (opts.label) rows.push([{ text: "📒 Ilovani ochish", web_app: { url: APP_URL } }]);
-  const reply_markup = { inline_keyboard: rows };
+  const rows: { text: string; web_app: { url: string } }[][] = [];
+  if (opts.label && opts.open) rows.push([{ text: opts.label, web_app: { url: appLink(opts.open) } }]);
+  if (opts.app !== false) rows.push([{ text: "📒 Ilovani ochish", web_app: { url: APP_URL } }]);
+  const reply_markup = rows.length ? { inline_keyboard: rows } : undefined;
   try {
     if (opts.image && text.length <= 1024) {
       const r = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
@@ -279,6 +280,7 @@ async function notifyChanges(botToken: string, chat: string, prev: any, next: an
   const events = stateEvents(prev, next);
   if (!events.length) return;
   const rows = await loadTemplates(db, headers);
+  const styles = await loadStyles(db, headers);
   const on = events.filter(([k]) => tplOn(rows, k));
   if (!on.length) return;
   if (on.length > 6) {
@@ -291,8 +293,39 @@ async function notifyChanges(botToken: string, chat: string, prev: any, next: an
       const keys = [...l.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]);
       return !keys.length || keys.some((x) => vars[x]);
     }).join("\n");
-    await sendCard(botToken, chat, renderTpl(text, vars), card);
+    await sendCard(botToken, chat, renderTpl(text, vars), styled(styles[k], card));
   }
+}
+
+// How each bot message looks: picture ("auto" = by record type, "" = none), item button and app button.
+const STYLE_KEY = "tpl_style";
+const IMAGES = ["income", "expense", "debt", "payment", "reminder", "deleted"];
+type TplStyle = { image: string; button: boolean; label: string; app: boolean };
+const REMIND_STYLE: TplStyle = { image: "reminder", button: true, label: "🤝 Qarzni ko'rish", app: true };
+const DEFAULT_STYLE: Record<string, TplStyle> = {
+  debt_before: REMIND_STYLE, debt_due: REMIND_STYLE, debt_overdue: REMIND_STYLE,
+  tx_added: { image: "auto", button: true, label: "🧾 Yozuvni ko'rish", app: true },
+  tx_edited: { image: "auto", button: true, label: "🧾 Yozuvni ko'rish", app: true },
+  tx_deleted: { image: "deleted", button: true, label: "📋 Tarixni ko'rish", app: true },
+  debt_added: { image: "debt", button: true, label: "🤝 Qarzni ko'rish", app: true },
+  debt_deleted: { image: "deleted", button: true, label: "🤝 Qarzlarni ko'rish", app: true },
+  pay_added: { image: "payment", button: true, label: "🤝 Qarzni ko'rish", app: true },
+  pay_deleted: { image: "deleted", button: true, label: "🤝 Qarzni ko'rish", app: true },
+};
+const NO_STYLE: TplStyle = { image: "", button: false, label: "", app: true };
+async function loadStyles(db: string, headers: Record<string, string>): Promise<Record<string, TplStyle>> {
+  let saved: Record<string, Partial<TplStyle>> = {};
+  try { saved = JSON.parse((await restJson(`${db}/${TEMPLATE_TABLE}?key=eq.${STYLE_KEY}&select=text`, headers))?.[0]?.text || "{}"); } catch { /* defaults */ }
+  return Object.fromEntries(Object.keys(TEMPLATES).map((k) => [k, cleanStyle({ ...(DEFAULT_STYLE[k] || NO_STYLE), ...(saved[k] || {}) })]));
+}
+function cleanStyle(x: Partial<TplStyle>): TplStyle {
+  const image = String(x.image ?? "");
+  return { image: image === "auto" || IMAGES.includes(image) ? image : "", button: x.button !== false && !!x.button, label: String(x.label || "").trim().slice(0, 40), app: x.app !== false };
+}
+// Applies the admin's style to what the event itself knows (record type picture, where to open).
+function styled(style: TplStyle | undefined, card: CardOpts): CardOpts {
+  const st = style || NO_STYLE;
+  return { image: st.image === "auto" ? card.image : st.image || undefined, open: st.button ? card.open : undefined, label: st.button ? st.label || card.label : undefined, app: st.app };
 }
 
 // In-app guided tour ("Yo'l-yo'riq"). Stored as JSON in bot_templates; the app holds the default steps.
@@ -327,6 +360,7 @@ async function sendDebtReminders(supabaseUrl: string, serviceKey: string, botTok
   const headers = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" };
   const accounts = await restJson(`${db}/${TABLE}?telegram_chat_id=not.is.null&select=user_id,state,telegram_chat_id,expires_at`, headers);
   const templates = await loadTemplates(db, headers);
+  const styles = await loadStyles(db, headers);
   const now = tashkentParts();
   const todayUtc = Date.parse(`${now.day}T00:00:00Z`);
   let sent = 0;
@@ -354,7 +388,8 @@ async function sendDebtReminders(supabaseUrl: string, serviceKey: string, botTok
       const claim = await fetch(`${db}/${REMINDERS}?on_conflict=user_id,debt_id,due_date,reminder_type`, { method: "POST", headers: { ...headers, Prefer: "resolution=ignore-duplicates,return=representation" }, body: JSON.stringify({ user_id: account.user_id, debt_id: debtId, due_date: dueDate, reminder_type: type }) });
       if (!claim.ok || !(await claim.json()).length) return;
       deliveries.add(`${debtId}|${dueDate}|${type}`);
-      if (await sendCard(botToken, account.telegram_chat_id, text, { image: "reminder", open: `debt:${debtId}`, label: "🤝 Qarzni ko'rish" })) sent++;
+      const key = type.startsWith("before") ? "debt_before" : type === "due_today" ? "debt_due" : "debt_overdue";
+      if (await sendCard(botToken, account.telegram_chat_id, text, styled(styles[key], { image: "reminder", open: `debt:${debtId}`, label: "🤝 Qarzni ko'rish" }))) sent++;
       else await fetch(`${db}/${REMINDERS}?user_id=eq.${encodeURIComponent(account.user_id)}&debt_id=eq.${encodeURIComponent(debtId)}&due_date=eq.${dueDate}&reminder_type=eq.${type}`, { method: "DELETE", headers });
     };
 
@@ -905,11 +940,14 @@ Deno.serve(async (req) => {
         }
         if (body.action === "admin_templates") {
           const rows = await loadTemplates(root, dbHeaders);
+          const styles = await loadStyles(root, dbHeaders);
           return response({
             ok: true,
+            images: IMAGES.map((x) => ({ key: x, url: `${IMG_BASE}${x}.jpg` })),
             templates: Object.entries(TEMPLATES).map(([key, t]) => ({
               key, group: t.group, title: t.title, icon: t.icon, hint: t.hint, required: !!t.required, vars: t.vars, sample: t.sample,
               default: t.text, text: rows[key]?.text?.trim() || t.text, custom: !!rows[key]?.text?.trim(), enabled: tplOn(rows, key),
+              style: styles[key], defaultStyle: DEFAULT_STYLE[key] || NO_STYLE, itemButton: !!DEFAULT_STYLE[key],
             })),
           });
         }
@@ -920,6 +958,11 @@ Deno.serve(async (req) => {
           if (text.length > 3500) return response({ ok: false, error: "Matn juda uzun." }, 400);
           if (key === "account_created" && text && !text.includes("{{parol}}")) return response({ ok: false, error: "Matnda {{parol}} bo‘lishi shart." }, 400);
           await restJson(`${root}/${TEMPLATE_TABLE}?on_conflict=key`, dbHeaders, { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ key, enabled: TEMPLATES[key].required ? true : body.enabled !== false, text, updated_at: new Date().toISOString() }) });
+          if (body.style && typeof body.style === "object") {
+            const all = await loadStyles(root, dbHeaders);
+            all[key] = cleanStyle(body.style);
+            await restJson(`${root}/${TEMPLATE_TABLE}?on_conflict=key`, dbHeaders, { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ key: STYLE_KEY, enabled: true, text: JSON.stringify(all), updated_at: new Date().toISOString() }) });
+          }
           return response({ ok: true });
         }
         if (body.action === "admin_tour_save") {
@@ -942,7 +985,8 @@ Deno.serve(async (req) => {
           if (!t) return response({ ok: false, error: "Shablon topilmadi." }, 404);
           if (!botToken) return response({ ok: false, error: "Bot sozlanmagan." }, 503);
           const text = String(body.text || "").trim() || t.text;
-          const ok = await sendTelegram(botToken, await chatIdOf(userId), renderTpl(text.slice(0, 3500), t.sample));
+          const st = body.style && typeof body.style === "object" ? cleanStyle(body.style) : (await loadStyles(root, dbHeaders))[key];
+          const ok = await sendCard(botToken, await chatIdOf(userId), renderTpl(text.slice(0, 3500), t.sample), styled(st, { image: key.startsWith("tx_") ? "expense" : "debt", open: key.startsWith("tx_") ? "txlist" : "debts", label: DEFAULT_STYLE[key]?.label }));
           return ok ? response({ ok: true }) : response({ ok: false, error: "Sizga yuborib bo‘lmadi. Botga /start yozing." }, 400);
         }
       } catch (e) {
