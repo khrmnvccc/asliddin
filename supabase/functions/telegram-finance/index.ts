@@ -7,7 +7,7 @@ const REFERRAL_CODES = "finance_referral_codes";
 const REFERRALS = "finance_referrals";
 const REFERRAL_ADMINS = "finance_referral_payout_admins";
 // Bump APP_VERSION on each site release: a new URL makes Telegram load the fresh page instead of its cached copy.
-const APP_VERSION = "20261130c";
+const APP_VERSION = "20261130d";
 const APP_URL = `${Deno.env.get("APP_URL") || "https://khrmnvccc.github.io/asliddin/"}?v=${APP_VERSION}`;
 const LOGIN_DOMAIN = "khrmnvccc.github.io";
 const REFERRAL_REWARD = 10000;
@@ -148,7 +148,27 @@ async function sendTelegram(botToken: string, chatId: string | null | undefined,
 
 // A notification with a header picture and buttons that open the app on the right record.
 // Falls back to a plain message if Telegram cannot fetch the picture.
-const IMG_BASE = "https://raw.githubusercontent.com/khrmnvccc/asliddin/main/img/";
+const IMG_BASE = "https://raw.githubusercontent.com/khrmnvccc/asliddin/main/img/v2/";
+// Telegram file ids of pictures already uploaded once, so later messages skip downloading them again.
+const IMG_IDS_KEY = "img_ids";
+const IMG_IDS: Record<string, string> = {};
+let imgIdsLoaded: Promise<void> | null = null;
+function serviceDb() {
+  const url = Deno.env.get("SUPABASE_URL"), key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  return url && key ? { root: `${url.replace(/\/$/, "")}/rest/v1`, headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" } } : null;
+}
+function loadImgIds() {
+  return imgIdsLoaded ??= (async () => {
+    const db = serviceDb();
+    if (!db) return;
+    try { Object.assign(IMG_IDS, JSON.parse((await restJson(`${db.root}/${TEMPLATE_TABLE}?key=eq.${IMG_IDS_KEY}&select=text`, db.headers))?.[0]?.text || "{}")); } catch { /* use urls */ }
+  })();
+}
+async function saveImgIds() {
+  const db = serviceDb();
+  if (!db) return;
+  try { await restJson(`${db.root}/${TEMPLATE_TABLE}?on_conflict=key`, db.headers, { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ key: IMG_IDS_KEY, enabled: true, text: JSON.stringify(IMG_IDS), updated_at: new Date().toISOString() }) }); } catch { /* next time */ }
+}
 type CardOpts = { image?: string; open?: string; label?: string; app?: boolean };
 function appLink(open?: string) {
   return open ? `${APP_URL}&open=${encodeURIComponent(open)}` : APP_URL;
@@ -161,12 +181,22 @@ async function sendCard(botToken: string, chatId: string | null | undefined, tex
   const reply_markup = rows.length ? { inline_keyboard: rows } : undefined;
   try {
     if (opts.image && text.length <= 1024) {
-      const r = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ chat_id: chatId, photo: `${IMG_BASE}${opts.image}.jpg`, caption: text, parse_mode: "HTML", reply_markup }),
-      });
-      if (r.ok) return true;
+      await loadImgIds();
+      const url = `${IMG_BASE}${opts.image}.jpg`;
+      for (const photo of IMG_IDS[url] ? [IMG_IDS[url], url] : [url]) {
+        const r = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ chat_id: chatId, photo, caption: text, parse_mode: "HTML", reply_markup }),
+        });
+        if (!r.ok) { if (photo !== url) delete IMG_IDS[url]; continue; }
+        if (photo === url) {
+          const sizes = (await r.json().catch(() => null))?.result?.photo;
+          const id = Array.isArray(sizes) ? sizes[sizes.length - 1]?.file_id : null;
+          if (id) { IMG_IDS[url] = id; await saveImgIds(); }
+        }
+        return true;
+      }
     }
     const r = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
       method: "POST",
