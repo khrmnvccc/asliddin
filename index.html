@@ -263,6 +263,10 @@ dialog{padding:14px 14px calc(14px + env(safe-area-inset-bottom,0px))!important}
 .fx-list{border-radius:16px;margin-bottom:10px}.fx-li{min-height:44px;gap:10px;padding:0 12px}.fx-li>.ic{width:17px;height:17px}.fx-li>span{font-size:13px;width:84px}.fx-li input,.fx-li select,.fx-li .pk{min-height:42px;font-size:13.5px}
 .fx-note{font-size:11px;margin:-2px 4px 10px}.fx-save{min-height:46px;border-radius:14px;font-size:15px}.fx-prog{padding:10px 12px}
 dialog .btn.fx-save{background:var(--tx)!important;color:var(--bg)!important;box-shadow:none}.fx-t #bi.on,.fx-t #bo.on{background:var(--solid);color:var(--tx);box-shadow:var(--sh)}.fx-t #bi.on{color:var(--in)}.fx-t #bo.on{color:var(--out)}.fx-list{background:var(--fill)}
+/* Daromad yashil, xarajat qizil */
+.bal-card .bf>div:first-child b,.bal-card .bf>div:first-child em,.bal-card .bf>div:first-child .bi{color:var(--in)!important}.bal-card .bf>div:last-child b,.bal-card .bf>div:last-child em,.bal-card .bf>div:last-child .bi{color:var(--out)!important}
+.bal-card .bf>div:first-child{background:color-mix(in srgb,var(--in) 9%,var(--fill))}.bal-card .bf>div:last-child{background:color-mix(in srgb,var(--out) 8%,var(--fill))}
+.qa .q.in,.qa .q.in .ic{color:var(--in)!important}.qa .q.out,.qa .q.out .ic{color:var(--out)!important}
 </style></head><body><div id="app"></div>
 <nav aria-label="Asosiy navigatsiya" hidden><button data-v="home"><i data-lucide="home" class="ic"></i><span>Bosh</span></button><button data-v="debts"><i data-lucide="handshake" class="ic"></i><span>Qarzlar</span></button><button class="fab" aria-label="Qo'shish" onclick="txForm()"><i data-lucide="plus" class="ic"></i><span>Qo'shish</span></button><button data-v="rep"><i data-lucide="activity" class="ic"></i><span>Monitoring</span></button><button data-v="more"><i data-lucide="menu" class="ic"></i><span>Ko'proq</span></button></nav>
 <dialog id="dlg"></dialog><div id="toast" popover="manual" role="status"></div>
