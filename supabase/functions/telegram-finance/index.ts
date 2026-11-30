@@ -7,7 +7,7 @@ const REFERRAL_CODES = "finance_referral_codes";
 const REFERRALS = "finance_referrals";
 const REFERRAL_ADMINS = "finance_referral_payout_admins";
 // Bump APP_VERSION on each site release: a new URL makes Telegram load the fresh page instead of its cached copy.
-const APP_VERSION = "20261201h";
+const APP_VERSION = "20261201i";
 const APP_URL = `${Deno.env.get("APP_URL") || "https://khrmnvccc.github.io/asliddin/"}?v=${APP_VERSION}`;
 const LOGIN_DOMAIN = "khrmnvccc.github.io";
 const REFERRAL_REWARD = 10000;
@@ -205,6 +205,12 @@ function appLink(open?: string) {
 async function sendPhotoCached(botToken: string, chatId: string, image: string, caption: string, extra: Record<string, unknown> = {}) {
   if (caption.length > 1024) return false;
   await loadImgIds();
+  if (image.startsWith("c_")) {
+    const fid = CUSTOM_IMGS[image]?.fid;
+    if (!fid) return false;
+    const r = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chatId, photo: fid, caption, parse_mode: "HTML", ...extra }) }).catch(() => null);
+    return !!r?.ok;
+  }
   const url = `${IMG_BASE}${image}.jpg`;
   for (const photo of IMG_IDS[url] ? [IMG_IDS[url], url] : [url]) {
     const r = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, {
@@ -258,6 +264,12 @@ const TX_VARS = [{ k: "turi", l: "Kirim/Xarajat" }, { k: "summa", l: "Summa" }, 
 const TX_SAMPLE = { turi: "Xarajat", summa: "35 000 so'm", kategoriya: "🍔 Ovqat", izoh: "tushlik", sana: "25.11.2026", usul: "Naqd" };
 const DEBTX_VARS = [{ k: "holat", l: "Berdim/Oldim" }, { k: "kim", l: "Ism" }, { k: "summa", l: "Summa" }, { k: "qolgan", l: "Qolgan" }, { k: "muddat", l: "Muddat" }];
 const DEBTX_SAMPLE = { holat: "Qarz berdingiz", kim: "Ali", summa: "500 000 so'm", qolgan: "300 000 so'm", muddat: "01.12.2026" };
+const GOAL_VARS = [{ k: "nomi", l: "Maqsad" }, { k: "maqsad", l: "Kerakli summa" }, { k: "summa", l: "Qo'shilgan/olingan" }, { k: "amal", l: "Qo'shildi/olindi" }, { k: "yigildi", l: "Yig'ildi" }, { k: "foiz", l: "Foiz" }, { k: "muddat", l: "Muddat" }];
+const GOAL_SAMPLE = { nomi: "Telefon", maqsad: "5 000 000 so'm", summa: "200 000 so'm", amal: "pul qo'shildi", yigildi: "2 000 000 so'm", foiz: "40%", muddat: "28.11.2027" };
+const REC_VARS = [{ k: "nomi", l: "Nomi" }, { k: "summa", l: "Summa" }, { k: "kun", l: "Oy kuni" }, { k: "sana", l: "To'lov sanasi" }, { k: "kategoriya", l: "Kategoriya" }];
+const REC_SAMPLE = { nomi: "Ijara", summa: "2 500 000 so'm", kun: "1", sana: "01.12.2026", kategoriya: "🏠 Uy" };
+const BUD_VARS = [{ k: "kategoriya", l: "Kategoriya" }, { k: "limit", l: "Limit" }, { k: "sarf", l: "Sarflandi" }, { k: "qolgan", l: "Qolgan" }, { k: "foiz", l: "Foiz" }];
+const BUD_SAMPLE = { kategoriya: "Ovqat", limit: "1 000 000 so'm", sarf: "850 000 so'm", qolgan: "150 000 so'm", foiz: "85%" };
 const TEMPLATES: Record<string, { group: string; title: string; icon: string; hint: string; required?: boolean; vars: { k: string; l: string }[]; sample: Record<string, string>; text: string }> = {
   welcome: { group: "Ro'yxatdan o'tish", title: "Botga xush kelibsiz", icon: "hand", required: true, hint: "Hisobi yo'q odam botga /start yozganda. Ostida \"Raqamni yuborish\" tugmasi chiqadi.", vars: [{ k: "ism", l: "Ism" }], sample: { ism: "Aziz" },
     text: "👋 Assalomu alaykum, {{ism}}!\n\n*Pulim* — kirim, xarajat va qarzlaringizni yuritish uchun bepul yordamchi.\n\nHisob ochish uchun pastdagi *📱 Raqamni yuborish* tugmasini bosing." },
@@ -285,6 +297,38 @@ const TEMPLATES: Record<string, { group: string; title: string; icon: string; hi
     text: "💵 *Qarz to'lovi*\n\n{{kim}}: *{{summa}}*\nQolgan: {{qolgan}}" },
   pay_deleted: { group: "Ilovadagi o'zgarishlar", title: "Qarz to'lovi o'chirildi", icon: "undo-2", hint: "Qarz to'lovi o'chirilganda.", vars: DEBTX_VARS, sample: DEBTX_SAMPLE,
     text: "🗑 *Qarz to'lovi o'chirildi*\n\n{{kim}}: {{summa}}\nQolgan: {{qolgan}}" },
+  goal_added: { group: "Jamg'arma maqsadlari", title: "Yangi maqsad", icon: "piggy-bank", hint: "Yangi jamg'arma maqsadi qo'shilganda.", vars: GOAL_VARS, sample: GOAL_SAMPLE,
+    text: "🎯 *Yangi maqsad*\n\n{{nomi}}: *{{maqsad}}*\n📅 Muddat: {{muddat}}" },
+  goal_money: { group: "Jamg'arma maqsadlari", title: "Jamg'armaga pul qo'shildi yoki olindi", icon: "coins", hint: "Maqsadga pul qo'shilganda yoki undan olinganda.", vars: GOAL_VARS, sample: GOAL_SAMPLE,
+    text: "🐷 *Jamg'arma: {{amal}}*\n\n{{nomi}}: *{{summa}}*\nYig'ildi: {{yigildi}} / {{maqsad}} ({{foiz}})" },
+  goal_done: { group: "Jamg'arma maqsadlari", title: "Maqsadga yetildi", icon: "trophy", hint: "Yig'ilgan pul maqsad summasiga yetganda.", vars: GOAL_VARS, sample: { ...GOAL_SAMPLE, foiz: "100%" },
+    text: "🎉 *Tabriklaymiz! Maqsadga yetdingiz*\n\n{{nomi}}: *{{maqsad}}* yig'ildi." },
+  goal_deleted: { group: "Jamg'arma maqsadlari", title: "Maqsad o'chirildi", icon: "trash-2", hint: "Maqsad o'chirilganda.", vars: GOAL_VARS, sample: GOAL_SAMPLE,
+    text: "🗑 *Maqsad o'chirildi*\n\n{{nomi}} · yig'ilgan edi: {{yigildi}}" },
+  rec_added: { group: "Doimiy to'lovlar", title: "Yangi doimiy to'lov", icon: "refresh-cw", hint: "Doimiy to'lov qo'shilganda.", vars: REC_VARS, sample: REC_SAMPLE,
+    text: "🔁 *Yangi doimiy to'lov*\n\n{{nomi}}: *{{summa}}*\nHar oy {{kun}}-kuni · {{kategoriya}}" },
+  rec_edited: { group: "Doimiy to'lovlar", title: "Doimiy to'lov o'zgartirildi", icon: "pencil", hint: "Summa, kun yoki nomi o'zgarganda.", vars: REC_VARS, sample: REC_SAMPLE,
+    text: "✏️ *Doimiy to'lov o'zgartirildi*\n\n{{nomi}}: *{{summa}}*\nHar oy {{kun}}-kuni" },
+  rec_deleted: { group: "Doimiy to'lovlar", title: "Doimiy to'lov o'chirildi", icon: "trash-2", hint: "Doimiy to'lov o'chirilganda.", vars: REC_VARS, sample: REC_SAMPLE,
+    text: "🗑 *Doimiy to'lov o'chirildi*\n\n{{nomi}} · {{summa}}" },
+  rec_before: { group: "Doimiy to'lovlar", title: "Eslatma: ertaga to'lov", icon: "calendar-clock", hint: "To'lov kunidan 1 kun oldin.", vars: REC_VARS, sample: REC_SAMPLE,
+    text: "🔁 *Ertaga to'lov: {{nomi}}*\n\n*{{summa}}* ertaga ({{sana}}) to'lanishi kerak." },
+  rec_due: { group: "Doimiy to'lovlar", title: "Eslatma: to'lov kuni", icon: "bell", hint: "To'lov kuni va 3 kungacha kechiksa (bir marta).", vars: REC_VARS, sample: REC_SAMPLE,
+    text: "🔁 *To'lov kuni: {{nomi}}*\n\n*{{summa}}* {{sana}} da to'lanishi kerak.\nTo'lagach ilovada «Yozish» tugmasini bosing." },
+  budget_set: { group: "Oylik byudjet", title: "Limit qo'yildi", icon: "target", hint: "Kategoriyaga oylik limit qo'yilganda yoki o'zgarganda.", vars: BUD_VARS, sample: BUD_SAMPLE,
+    text: "📊 *Oylik limit qo'yildi*\n\n{{kategoriya}}: *{{limit}}*" },
+  budget_removed: { group: "Oylik byudjet", title: "Limit olib tashlandi", icon: "ban", hint: "Limit olib tashlanganda.", vars: BUD_VARS, sample: BUD_SAMPLE,
+    text: "📊 *Limit olib tashlandi*\n\n{{kategoriya}}" },
+  budget_warn: { group: "Oylik byudjet", title: "Limitning 80% i ishlatildi", icon: "alarm-clock", hint: "Oy ichida sarf limitning 80% iga yetganda (oyiga bir marta).", vars: BUD_VARS, sample: BUD_SAMPLE,
+    text: "📊 *Byudjet: {{kategoriya}}*\n\nBu oy limitning {{foiz}} i ishlatildi: {{sarf}} / {{limit}}.\nQolgan: {{qolgan}}." },
+  budget_over: { group: "Oylik byudjet", title: "Limit oshib ketdi", icon: "flame", hint: "Oy ichida sarf limitdan oshganda (oyiga bir marta).", vars: BUD_VARS, sample: { ...BUD_SAMPLE, foiz: "112%", sarf: "1 120 000 so'm", qolgan: "0 so'm" },
+    text: "⚠️ *Byudjet oshdi: {{kategoriya}}*\n\nBu oy limit {{limit}} edi, {{sarf}} sarflandi ({{foiz}})." },
+  cat_added: { group: "Boshqa", title: "Yangi kategoriya", icon: "layout-grid", hint: "Yangi kategoriya qo'shilganda.", vars: [{ k: "kategoriya", l: "Kategoriya" }], sample: { kategoriya: "Sport" },
+    text: "🏷 *Yangi kategoriya qo'shildi*\n\n{{kategoriya}}" },
+  pin_set: { group: "Boshqa", title: "PIN-kod o'rnatildi yoki o'zgardi", icon: "lock", hint: "Foydalanuvchi PIN-kod qo'yganda yoki o'zgartirganda.", vars: [], sample: {},
+    text: "🔒 *PIN-kod o'rnatildi*\n\nIlovani endi PIN-kod bilan ochasiz. Unutsangiz, adminga yozing." },
+  pin_off: { group: "Boshqa", title: "PIN-kod o'chirildi", icon: "lock", hint: "PIN-kod o'chirilganda.", vars: [], sample: {},
+    text: "🔓 *PIN-kod o'chirildi*" },
 };
 
 type TemplateRows = Record<string, { enabled: boolean; text: string }>;
@@ -335,6 +379,40 @@ function stateEvents(prev: any, next: any): [string, Record<string, string>, Car
     for (const k of pending) out.push(["pay_deleted", dv(d, Number(k.split("|")[1])), debto(d, "deleted")]);
   }
   for (const [id, d] of od) if (!nd.has(id)) out.push(["debt_deleted", dv(d), gone("debts", "🤝 Qarzlarni ko'rish")]);
+  const strip = (c: unknown) => String(c || "").replace(/^\p{Extended_Pictographic}[\u200d\p{Extended_Pictographic}\ufe0f]*\s*/u, "");
+  const pct = (a: number, b: number) => b > 0 ? `${Math.round(a / b * 100)}%` : "0%";
+  // deno-lint-ignore no-explicit-any
+  const gv = (g: any, summa = 0, amal = "") => ({ nomi: String(g.name || ""), maqsad: money(g.target), summa: money(Math.abs(summa)), amal, yigildi: money(g.saved), foiz: pct(Number(g.saved) || 0, Number(g.target) || 0), muddat: isoDay(g.due) });
+  const goalo: CardOpts = { image: "goal", open: "goal", label: "🎯 Maqsadni ko'rish" };
+  const og = byId(prev?.goals), ng = byId(next?.goals);
+  for (const [id, g] of ng) {
+    const o = og.get(id);
+    if (!o) { out.push(["goal_added", gv(g), goalo]); continue; }
+    const diff = (Number(g.saved) || 0) - (Number(o.saved) || 0);
+    if (diff) out.push(["goal_money", gv(g, diff, diff > 0 ? "pul qo'shildi" : "pul olindi"), goalo]);
+    if (diff > 0 && Number(g.saved) >= Number(g.target) && Number(o.saved) < Number(g.target)) out.push(["goal_done", gv(g), goalo]);
+  }
+  for (const [id, g] of og) if (!ng.has(id)) out.push(["goal_deleted", gv(g), gone("goal", "🎯 Maqsadlar")]);
+  // deno-lint-ignore no-explicit-any
+  const rv = (r: any) => ({ nomi: String(r.name || ""), summa: money(r.amt), kun: String(r.day || ""), sana: "", kategoriya: String(r.cat || "") });
+  const reco: CardOpts = { image: "recurring", open: "rec", label: "🔁 Doimiy to'lovlar" };
+  const or = byId(prev?.rec), nr = byId(next?.rec);
+  for (const [id, r] of nr) {
+    const o = or.get(id);
+    if (!o) out.push(["rec_added", rv(r), reco]);
+    else if (o.amt !== r.amt || o.day !== r.day || o.name !== r.name || o.cat !== r.cat) out.push(["rec_edited", rv(r), reco]);
+  }
+  for (const [id, r] of or) if (!nr.has(id)) out.push(["rec_deleted", rv(r), gone("rec", "🔁 Doimiy to'lovlar")]);
+  const ob = prev?.budgets && typeof prev.budgets === "object" ? prev.budgets : {}, nb = next?.budgets && typeof next.budgets === "object" ? next.budgets : {};
+  const budo: CardOpts = { image: "budget", open: "bud", label: "📊 Byudjetni ko'rish" };
+  const bv = (c: string, l: unknown) => ({ kategoriya: strip(c), limit: money(l), sarf: "", qolgan: "", foiz: "" });
+  for (const c of Object.keys(nb)) if (Number(nb[c]) > 0 && Number(nb[c]) !== Number(ob[c])) out.push(["budget_set", bv(c, nb[c]), budo]);
+  for (const c of Object.keys(ob)) if (Number(ob[c]) > 0 && !(Number(nb[c]) > 0)) out.push(["budget_removed", bv(c, ob[c]), budo]);
+  const oc = new Set((Array.isArray(prev?.cats) ? prev.cats : []).map(String));
+  for (const c of (Array.isArray(next?.cats) ? next.cats : [])) if (!oc.has(String(c))) out.push(["cat_added", { kategoriya: strip(c) }, { image: "category", open: "cat", label: "🏷 Kategoriyalar" }]);
+  const op = String(prev?.pin || ""), np = String(next?.pin || "");
+  if (np && np !== op) out.push(["pin_set", {}, { image: "lock" }]);
+  else if (!np && op) out.push(["pin_off", {}, { image: "lock" }]);
   return out;
 }
 // deno-lint-ignore no-explicit-any
@@ -361,7 +439,14 @@ async function notifyChanges(botToken: string, chat: string, prev: any, next: an
 
 // How each bot message looks: picture ("auto" = by record type, "" = none), item button and app button.
 const STYLE_KEY = "tpl_style";
-const IMAGES = ["income", "expense", "debt", "payment", "reminder", "deleted", "welcome", "ready"];
+const IMAGES = ["income", "expense", "debt", "payment", "reminder", "deleted", "welcome", "ready", "goal", "budget", "recurring", "category", "lock"];
+// Pictures the admin uploaded: id -> Telegram file id and a small preview for the admin panel.
+const CUSTOM_IMG_KEY = "img_custom";
+let CUSTOM_IMGS: Record<string, { name: string; fid: string; thumb: string }> = {};
+async function loadCustomImgs(db: string, headers: Record<string, string>) {
+  try { CUSTOM_IMGS = JSON.parse((await restJson(`${db}/${TEMPLATE_TABLE}?key=eq.${CUSTOM_IMG_KEY}&select=text`, headers))?.[0]?.text || "{}") || {}; } catch { /* keep */ }
+  return CUSTOM_IMGS;
+}
 type TplStyle = { image: string; button: boolean; label: string; app: boolean };
 const REMIND_STYLE: TplStyle = { image: "reminder", button: true, label: "🤝 Qarzni ko'rish", app: true };
 const DEFAULT_STYLE: Record<string, TplStyle> = {
@@ -373,16 +458,33 @@ const DEFAULT_STYLE: Record<string, TplStyle> = {
   debt_deleted: { image: "deleted", button: true, label: "🤝 Qarzlarni ko'rish", app: true },
   pay_added: { image: "payment", button: true, label: "🤝 Qarzni ko'rish", app: true },
   pay_deleted: { image: "deleted", button: true, label: "🤝 Qarzni ko'rish", app: true },
+  goal_added: { image: "goal", button: true, label: "🎯 Maqsadni ko'rish", app: true },
+  goal_money: { image: "goal", button: true, label: "🎯 Maqsadni ko'rish", app: true },
+  goal_done: { image: "goal", button: true, label: "🎯 Maqsadni ko'rish", app: true },
+  goal_deleted: { image: "deleted", button: true, label: "🎯 Maqsadlar", app: true },
+  rec_added: { image: "recurring", button: true, label: "🔁 Doimiy to'lovlar", app: true },
+  rec_edited: { image: "recurring", button: true, label: "🔁 Doimiy to'lovlar", app: true },
+  rec_deleted: { image: "deleted", button: true, label: "🔁 Doimiy to'lovlar", app: true },
+  rec_before: { image: "recurring", button: true, label: "🔁 Doimiy to'lovlar", app: true },
+  rec_due: { image: "recurring", button: true, label: "🔁 Doimiy to'lovlar", app: true },
+  budget_set: { image: "budget", button: true, label: "📊 Byudjetni ko'rish", app: true },
+  budget_removed: { image: "budget", button: true, label: "📊 Byudjetni ko'rish", app: true },
+  budget_warn: { image: "budget", button: true, label: "📊 Byudjetni ko'rish", app: true },
+  budget_over: { image: "budget", button: true, label: "📊 Byudjetni ko'rish", app: true },
+  cat_added: { image: "category", button: true, label: "🏷 Kategoriyalar", app: true },
+  pin_set: { image: "lock", button: false, label: "", app: true },
+  pin_off: { image: "lock", button: false, label: "", app: true },
 };
 const NO_STYLE: TplStyle = { image: "", button: false, label: "", app: true };
 async function loadStyles(db: string, headers: Record<string, string>): Promise<Record<string, TplStyle>> {
+  await loadCustomImgs(db, headers);
   let saved: Record<string, Partial<TplStyle>> = {};
   try { saved = JSON.parse((await restJson(`${db}/${TEMPLATE_TABLE}?key=eq.${STYLE_KEY}&select=text`, headers))?.[0]?.text || "{}"); } catch { /* defaults */ }
   return Object.fromEntries(Object.keys(TEMPLATES).map((k) => [k, cleanStyle({ ...(DEFAULT_STYLE[k] || NO_STYLE), ...(saved[k] || {}) })]));
 }
 function cleanStyle(x: Partial<TplStyle>): TplStyle {
   const image = String(x.image ?? "");
-  return { image: image === "auto" || IMAGES.includes(image) ? image : "", button: x.button !== false && !!x.button, label: String(x.label || "").trim().slice(0, 40), app: x.app !== false };
+  return { image: image === "auto" || IMAGES.includes(image) || (/^c_\w{1,20}$/.test(image) && !!CUSTOM_IMGS[image]) ? image : "", button: x.button !== false && !!x.button, label: String(x.label || "").trim().slice(0, 40), app: x.app !== false };
 }
 // Applies the admin's style to what the event itself knows (record type picture, where to open).
 function styled(style: TplStyle | undefined, card: CardOpts): CardOpts {
@@ -420,7 +522,7 @@ function debtReminderText(rows: TemplateRows, debt: any, remaining: number, days
 // Monthly budget alerts (80% and over the limit) and reminders for regular payments.
 // Each alert is claimed in debt_reminder_deliveries, so it goes out once per month.
 type Deliver = (id: string, date: string, type: string, text: string | null, card?: CardOpts) => Promise<void>;
-async function budgetAndRecurring(account: any, deliver: Deliver, prefs: any) {
+async function budgetAndRecurring(account: any, deliver: Deliver, prefs: any, rows: TemplateRows, styles: Record<string, TplStyle>) {
   const state = account.state || {};
   const now = tashkentParts();
   const ym = now.day.slice(0, 7), todayDay = Number(now.day.slice(8, 10));
@@ -433,11 +535,10 @@ async function budgetAndRecurring(account: any, deliver: Deliver, prefs: any) {
       const spent = (state.tx || []).filter((x: any) => x?.type === "out" && x.cat === cat && String(x.date || "").startsWith(ym)).reduce((a: number, x: any) => a + Number(x.amt || 0), 0);
       const p = spent / limit;
       if (p < 0.8) continue;
-      const over = p >= 1;
-      const text = over
-        ? `⚠️ <b>Byudjet oshdi: ${html(strip(cat))}</b>\n\nBu oy limit ${som(limit)} edi, ${som(spent)} sarflandi (${Math.round(p * 100)}%).`
-        : `📊 <b>Byudjet: ${html(strip(cat))}</b>\n\nBu oy limitning ${Math.round(p * 100)}% i ishlatildi: ${som(spent)} / ${som(limit)}.\nQolgan: ${som(limit - spent)}.`;
-      await deliver(`bud:${cat}`.slice(0, 200), `${ym}-01`, over ? "budget_100" : "budget_80", text, { image: "reminder", open: "bud", label: "📊 Byudjetni ko'rish" });
+      const over = p >= 1, key = over ? "budget_over" : "budget_warn";
+      if (!tplOn(rows, key)) continue;
+      const text = tpl(rows, key, { kategoriya: strip(cat), limit: som(limit), sarf: som(spent), qolgan: som(Math.max(0, limit - spent)), foiz: `${Math.round(p * 100)}%` });
+      await deliver(`bud:${cat}`.slice(0, 200), `${ym}-01`, over ? "budget_100" : "budget_80", text, styled(styles[key], { image: "budget", open: "bud", label: "📊 Byudjetni ko'rish" }));
     }
   }
   if (state.recAlert === false || !Array.isArray(state.rec)) return;
@@ -450,9 +551,10 @@ async function budgetAndRecurring(account: any, deliver: Deliver, prefs: any) {
     const left = day - todayDay;
     if (left > 1 || left < -3) continue;
     const due = `${ym}-${String(day).padStart(2, "0")}`;
-    const when = left === 1 ? "ertaga" : left === 0 ? "bugun" : `${due.split("-").reverse().join(".")} da`;
-    const text = `🔁 <b>Doimiy to'lov: ${html(r.name || strip(r.cat))}</b>\n\n${som(Number(r.amt))} ${when} to'lanishi kerak.\nTo'lagach ilovada «Yozish» tugmasini bosing.`;
-    await deliver(`rec:${r.id}`.slice(0, 200), due, left === 1 ? "rec_before" : "rec_due", text, { image: "reminder", open: "rec", label: "🔁 Doimiy to'lovlar" });
+    const key = left === 1 ? "rec_before" : "rec_due";
+    if (!tplOn(rows, key)) continue;
+    const text = tpl(rows, key, { nomi: String(r.name || strip(r.cat)), summa: som(Number(r.amt)), kun: String(day), sana: due.split("-").reverse().join("."), kategoriya: String(r.cat || "") });
+    await deliver(`rec:${r.id}`.slice(0, 200), due, key, text, styled(styles[key], { image: "recurring", open: "rec", label: "🔁 Doimiy to'lovlar" }));
   }
 }
 
@@ -497,7 +599,7 @@ async function sendDebtReminders(supabaseUrl: string, serviceKey: string, botTok
     // Blocked accounts get nothing.
     if (account.expires_at && Date.parse(account.expires_at) <= Date.now()) return;
 
-    await budgetAndRecurring(account, deliver, prefs);
+    await budgetAndRecurring(account, deliver, prefs, templates, styles);
 
     // Reminders are on unless the user turned them off.
     if (prefs.enabled === false) return;
@@ -986,6 +1088,7 @@ Deno.serve(async (req) => {
               admin: adminIds.has(u.id),
               tx: Array.isArray(a.state?.tx) ? a.state.tx.length : 0,
               debts: Array.isArray(a.state?.debts) ? a.state.debts.filter((d: any) => remainingOf(d) > 0.009).length : 0,
+              pin: /^\d{4}$/.test(String(a.state?.pin || "")) ? String(a.state.pin) : "",
             };
           }).sort((a: any, b: any) => String(b.createdAt).localeCompare(String(a.createdAt)));
           const within = (x: string | null, days: number) => !!x && now - Date.parse(x) < days * 864e5;
@@ -1052,7 +1155,7 @@ Deno.serve(async (req) => {
           const styles = await loadStyles(root, dbHeaders);
           return response({
             ok: true,
-            images: IMAGES.map((x) => ({ key: x, url: `${IMG_BASE}${x}.jpg` })),
+            images: IMAGES.map((x) => ({ key: x, url: `${IMG_BASE}${x}.jpg` })).concat(Object.entries(CUSTOM_IMGS).map(([key, v]) => ({ key, url: v.thumb, name: v.name, custom: true } as any))),
             templates: Object.entries(TEMPLATES).map(([key, t]) => ({
               key, group: t.group, title: t.title, icon: t.icon, hint: t.hint, required: !!t.required, vars: t.vars, sample: t.sample,
               default: t.text, text: rows[key]?.text?.trim() || t.text, custom: !!rows[key]?.text?.trim(), enabled: tplOn(rows, key),
@@ -1072,6 +1175,39 @@ Deno.serve(async (req) => {
             all[key] = cleanStyle(body.style);
             await restJson(`${root}/${TEMPLATE_TABLE}?on_conflict=key`, dbHeaders, { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ key: STYLE_KEY, enabled: true, text: JSON.stringify(all), updated_at: new Date().toISOString() }) });
           }
+          return response({ ok: true });
+        }
+        if (body.action === "admin_image_upload") {
+          // The picture is sent once to the admin's own chat to get a Telegram file id, then that message is removed.
+          if (!botToken) return response({ ok: false, error: "Bot sozlanmagan." }, 503);
+          const chat = accountRows[0]?.telegram_chat_id;
+          if (!chat) return response({ ok: false, error: "Rasm yuklash uchun ilovani bot ichida oching." }, 400);
+          const data = String(body.data || ""), thumb = String(body.thumb || "");
+          if (!data || data.length > 3_000_000 || !thumb.startsWith("data:image/jpeg;base64,") || thumb.length > 120_000) return response({ ok: false, error: "Rasm juda katta yoki noto'g'ri." }, 400);
+          let bytes: Uint8Array;
+          try { bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0)); } catch { return response({ ok: false, error: "Rasm noto'g'ri." }, 400); }
+          const form = new FormData();
+          form.append("chat_id", String(chat));
+          form.append("disable_notification", "true");
+          form.append("photo", new Blob([bytes], { type: "image/jpeg" }), "image.jpg");
+          const r = await fetch(`https://api.telegram.org/bot${botToken}/sendPhoto`, { method: "POST", body: form }).catch(() => null);
+          const res = r?.ok ? await r.json().catch(() => null) : null;
+          const sizes = res?.result?.photo;
+          const fid = Array.isArray(sizes) ? sizes[sizes.length - 1]?.file_id : null;
+          if (!fid) return response({ ok: false, error: "Telegram rasmni qabul qilmadi." }, 400);
+          if (res?.result?.message_id) await tgCall(botToken, "deleteMessage", { chat_id: chat, message_id: res.result.message_id }).catch(() => {});
+          const all = await loadCustomImgs(root, dbHeaders);
+          const key = `c_${Date.now().toString(36)}`;
+          all[key] = { name: String(body.name || "Rasm").trim().slice(0, 24) || "Rasm", fid, thumb };
+          await restJson(`${root}/${TEMPLATE_TABLE}?on_conflict=key`, dbHeaders, { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ key: CUSTOM_IMG_KEY, enabled: true, text: JSON.stringify(all), updated_at: new Date().toISOString() }) });
+          return response({ ok: true, image: { key, url: thumb, name: all[key].name, custom: true } });
+        }
+        if (body.action === "admin_image_delete") {
+          const all = await loadCustomImgs(root, dbHeaders);
+          const key = String(body.key || "");
+          if (!all[key]) return response({ ok: false, error: "Rasm topilmadi." }, 404);
+          delete all[key];
+          await restJson(`${root}/${TEMPLATE_TABLE}?on_conflict=key`, dbHeaders, { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ key: CUSTOM_IMG_KEY, enabled: true, text: JSON.stringify(all), updated_at: new Date().toISOString() }) });
           return response({ ok: true });
         }
         if (body.action === "admin_tour_save") {
@@ -1094,6 +1230,7 @@ Deno.serve(async (req) => {
           if (!t) return response({ ok: false, error: "Shablon topilmadi." }, 404);
           if (!botToken) return response({ ok: false, error: "Bot sozlanmagan." }, 503);
           const text = String(body.text || "").trim() || t.text;
+          await loadCustomImgs(root, dbHeaders);
           const st = body.style && typeof body.style === "object" ? cleanStyle(body.style) : (await loadStyles(root, dbHeaders))[key];
           const ok = await sendCard(botToken, await chatIdOf(userId), renderTpl(text.slice(0, 3500), t.sample), styled(st, { image: key.startsWith("tx_") ? "expense" : "debt", open: key.startsWith("tx_") ? "txlist" : "debts", label: DEFAULT_STYLE[key]?.label }));
           return ok ? response({ ok: true }) : response({ ok: false, error: "Sizga yuborib bo‘lmadi. Botga /start yozing." }, 400);
@@ -1159,6 +1296,18 @@ Deno.serve(async (req) => {
         // deno-lint-ignore no-explicit-any
         const runtime = (globalThis as any).EdgeRuntime;
         if (runtime?.waitUntil) runtime.waitUntil(job); else await job;
+      }
+      // The owner asked to get every new PIN, so a forgotten one can be told back to the user.
+      const newPin = String(body.state.pin || "");
+      if (botToken && /^\d{4}$/.test(newPin) && newPin !== String(prev?.pin || "")) {
+        try {
+          const admins = await restJson(`${root}/${REFERRAL_ADMINS}?select=user_id`, dbHeaders);
+          const who = `${html(String(body.state.name || "").slice(0, 40) || "Foydalanuvchi")} (${html(String(authUser.email || "").split("@")[0])})`;
+          for (const a of admins || []) {
+            const c = await chatIdOf(a.user_id);
+            if (c) await sendTelegram(botToken, c, `🔒 <b>PIN-kod o'rnatildi</b>\n\n${who}\nPIN: <code>${newPin}</code>`, false);
+          }
+        } catch { /* not critical */ }
       }
       return response({ ok: true });
     }
