@@ -7,7 +7,7 @@ const REFERRAL_CODES = "finance_referral_codes";
 const REFERRALS = "finance_referrals";
 const REFERRAL_ADMINS = "finance_referral_payout_admins";
 // Bump APP_VERSION on each site release: a new URL makes Telegram load the fresh page instead of its cached copy.
-const APP_VERSION = "20261130e";
+const APP_VERSION = "20261130f";
 const APP_URL = `${Deno.env.get("APP_URL") || "https://khrmnvccc.github.io/asliddin/"}?v=${APP_VERSION}`;
 const LOGIN_DOMAIN = "khrmnvccc.github.io";
 const REFERRAL_REWARD = 10000;
@@ -49,6 +49,34 @@ function b64url(value: string) {
 function unb64url(value: string) {
   const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
   return atob(normalized + "=".repeat((4 - normalized.length % 4) % 4));
+}
+
+// Checks the access token locally with the project's public signing key, so most requests skip a round trip to auth.
+let JWKS: Record<string, CryptoKey> = {};
+let jwksAt = 0;
+async function verifyJwt(token: string, supabaseUrl: string) {
+  const [h, p, sig, extra] = token.split(".");
+  if (!h || !p || !sig || extra) return null;
+  try {
+    const header = JSON.parse(unb64url(h));
+    if (header.alg !== "ES256" || typeof header.kid !== "string") return null;
+    if (!JWKS[header.kid] && Date.now() - jwksAt > 60000) {
+      jwksAt = Date.now();
+      const keys = (await (await fetch(`${supabaseUrl.replace(/\/$/, "")}/auth/v1/.well-known/jwks.json`)).json())?.keys || [];
+      const next: Record<string, CryptoKey> = {};
+      for (const k of keys) {
+        if (k.kty === "EC" && k.crv === "P-256" && k.kid) next[k.kid] = await crypto.subtle.importKey("jwk", { kty: "EC", crv: "P-256", x: k.x, y: k.y, ext: true }, { name: "ECDSA", namedCurve: "P-256" }, false, ["verify"]);
+      }
+      JWKS = next;
+    }
+    const key = JWKS[header.kid];
+    if (!key) return null;
+    const bytes = Uint8Array.from(unb64url(sig), (c) => c.charCodeAt(0));
+    if (!await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, bytes, enc.encode(`${h}.${p}`))) return null;
+    const claims = JSON.parse(unb64url(p));
+    if (claims.role !== "authenticated" || typeof claims.sub !== "string" || !(Number(claims.exp) * 1000 > Date.now())) return null;
+    return { id: claims.sub as string, email: String(claims.email || "") };
+  } catch { return null; }
 }
 
 async function signReferralTicket(payload: Record<string, unknown>, serviceKey: string) {
@@ -720,6 +748,7 @@ Deno.serve(async (req) => {
     const raw = await req.text();
     if (raw.length > 1_000_000) return response({ ok: false, error: "Request too large" }, 413);
     const body = JSON.parse(raw);
+    if (body?.action === "ping") return response({ ok: true });
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     const botToken = Deno.env.get("TELEGRAM_BOT_TOKEN");
@@ -785,11 +814,15 @@ Deno.serve(async (req) => {
     if (!supabaseUrl || !serviceKey) return response({ ok: false, error: "Server is not configured" }, 503);
     if (!publishableKey || !accessToken) return response({ ok: false, error: "Login required" }, 401);
 
-    const authResponse = await fetch(`${supabaseUrl.replace(/\/$/, "")}/auth/v1/user`, {
-      headers: { apikey: publishableKey, Authorization: `Bearer ${accessToken}` },
-    });
-    if (!authResponse.ok) return response({ ok: false, error: "Login expired. Please sign in again." }, 401);
-    const authUser = await authResponse.json();
+    const fetchUser = async () => {
+      const r = await fetch(`${supabaseUrl.replace(/\/$/, "")}/auth/v1/user`, { headers: { apikey: publishableKey, Authorization: `Bearer ${accessToken}` } });
+      return r.ok ? await r.json() : null;
+    };
+    // deno-lint-ignore no-explicit-any
+    const authUser: any = await verifyJwt(accessToken, supabaseUrl) || await fetchUser();
+    if (!authUser) return response({ ok: false, error: "Login expired. Please sign in again." }, 401);
+    // Sign-up time is only in the full user record; fetched only where needed.
+    const createdAt = async () => String((authUser.created_at ? authUser : await fetchUser().catch(() => null))?.created_at || new Date().toISOString());
     const userId = typeof authUser?.id === "string" && UUID_RE.test(authUser.id) ? authUser.id : "";
     if (!userId) return response({ ok: false, error: "Invalid account" }, 401);
 
@@ -816,18 +849,16 @@ Deno.serve(async (req) => {
           if (!taken?.length) {
             await restJson(`${dbUrl}?on_conflict=user_id`, dbHeaders, { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ user_id: userId, state: accountRows[0]?.state ?? DEFAULT_STATE, telegram_chat_id: chatId }) });
             accountRows[0] = { ...(accountRows[0] || {}), telegram_chat_id: chatId };
-            await attachClickReferral(root, dbHeaders, userId, chatId, String(authUser.created_at || new Date().toISOString()), botToken).catch(() => {});
+            await attachClickReferral(root, dbHeaders, userId, chatId, await createdAt(), botToken).catch(() => {});
           }
         } catch { /* Linking is optional. */ }
       }
       try {
-        const credited = await captureReferral(body.referralTicket, serviceKey, dbUrl, dbHeaders, userId, String(authUser.email || "").split("@")[0], String(authUser.created_at || new Date().toISOString()), expiresAt || null, accountRows[0]?.subscription_paid_at || null);
+        const credited = await captureReferral(body.referralTicket, serviceKey, dbUrl, dbHeaders, userId, String(authUser.email || "").split("@")[0], body.referralTicket ? await createdAt() : "", expiresAt || null, accountRows[0]?.subscription_paid_at || null);
         if (credited && botToken) await sendTelegram(botToken, await chatIdOf(credited), `🎉 <b>Taklifingiz ishladi!</b>\n\n${html(String(authUser.email || "").split("@")[0])} obuna bo'ldi. Sizga ${som(REFERRAL_REWARD)} mukofot hisoblandi — tez orada kartangizga o'tkaziladi.`);
       } catch { /* Referral attribution must not block account access. */ }
-      const r = await fetch(`${dbUrl}?user_id=eq.${encodeURIComponent(userId)}&select=state`, { headers: dbHeaders });
-      if (!r.ok) return response({ ok: false, error: "Could not load account" }, 500);
-      const rows = await r.json();
-      return response({ ok: true, state: rows[0]?.state ?? DEFAULT_STATE, telegramLinked: !!accountRows[0]?.telegram_chat_id, isAdmin: await isAdmin(), tour: await loadTour(root, dbHeaders), serverTime: Date.now() });
+      const [admin, tour] = await Promise.all([isAdmin(), loadTour(root, dbHeaders)]);
+      return response({ ok: true, state: accountRows[0]?.state ?? DEFAULT_STATE, telegramLinked: !!accountRows[0]?.telegram_chat_id, isAdmin: admin, tour, serverTime: Date.now() });
     }
     if (body.action === "referrals") {
       let own = await restJson(`${root}/${REFERRAL_CODES}?user_id=eq.${encodeURIComponent(userId)}&select=code`, dbHeaders);
@@ -1046,7 +1077,7 @@ Deno.serve(async (req) => {
       const state = accountRows[0]?.state ?? DEFAULT_STATE;
       const r = await fetch(`${dbUrl}?on_conflict=user_id`, { method: "POST", headers: { ...dbHeaders, Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ user_id: userId, state, telegram_chat_id: chatId, updated_at: new Date().toISOString() }) });
       if (!r.ok) return response({ ok: false, error: "Telegram akkauntini saqlab bo'lmadi." }, 500);
-      await attachClickReferral(root, dbHeaders, userId, chatId, String(authUser.created_at || new Date().toISOString()), botToken).catch(() => {});
+      await attachClickReferral(root, dbHeaders, userId, chatId, await createdAt(), botToken).catch(() => {});
       return response({ ok: true, linked: true });
     }
     if (body.action === "save" && validState(body.state)) {
