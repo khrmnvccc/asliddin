@@ -8,7 +8,7 @@ const REFERRALS = "finance_referrals";
 const REFERRAL_ADMINS = "finance_referral_payout_admins";
 const SUPPORT = "support_messages";
 // Bump APP_VERSION on each site release: a new URL makes Telegram load the fresh page instead of its cached copy.
-const APP_VERSION = "20261202a";
+const APP_VERSION = "20261202b";
 const APP_URL = `${Deno.env.get("APP_URL") || "https://khrmnvccc.github.io/asliddin/"}?v=${APP_VERSION}`;
 const LOGIN_DOMAIN = "khrmnvccc.github.io";
 const REFERRAL_REWARD = 10000;
