@@ -79,6 +79,25 @@ async function verifyJwt(token: string, supabaseUrl: string) {
   } catch { return null; }
 }
 
+// Link a Telegram chat to an account opened outside Telegram: the app gets a short signed
+// t.me/<bot>?start=lk… link, and the bot links whoever presses Start. Valid for 30 minutes.
+async function signLinkToken(userId: string, serviceKey: string) {
+  const id = userId.replace(/-/g, "").toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test(id)) return "";
+  const exp = Math.floor(Date.now() / 1000 + 1800).toString(36).padStart(7, "0");
+  return `lk${id}${exp}${(await hmacHex(enc.encode(serviceKey), `lk:${id}:${exp}`)).slice(0, 20)}`;
+}
+
+async function readLinkToken(token: string, serviceKey: string) {
+  const m = token.match(/^lk([0-9a-f]{32})([0-9a-z]{7})([0-9a-f]{20})$/);
+  if (!m || parseInt(m[2], 36) * 1000 < Date.now()) return "";
+  const expected = (await hmacHex(enc.encode(serviceKey), `lk:${m[1]}:${m[2]}`)).slice(0, 20);
+  let diff = 0;
+  for (let i = 0; i < 20; i++) diff |= expected.charCodeAt(i) ^ m[3].charCodeAt(i);
+  if (diff) return "";
+  return m[1].replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+}
+
 async function signReferralTicket(payload: Record<string, unknown>, serviceKey: string) {
   const body = b64url(JSON.stringify(payload));
   const signature = await hmacHex(enc.encode(serviceKey), body);
@@ -766,6 +785,16 @@ async function handleTelegramUpdate(update: any, supabaseUrl: string, serviceKey
 
   const text = String(message?.text || message?.caption || "").trim();
   if (message?.contact) return registerByContact(db, headers, supabaseUrl, serviceKey, botToken, from, message.contact, reply, photoReply);
+  const linkToken = message ? text.match(/^\/start\s+(lk[0-9a-z]{59})\b/)?.[1] : "";
+  if (linkToken) {
+    const userId = await readLinkToken(linkToken, serviceKey);
+    if (!userId) return reply("⏳ Bu ulash havolasi eskirgan. Ilovada <b>Telegramni ulash</b> tugmasini qayta bosing.");
+    const row = (await restJson(`${db}/${TABLE}?user_id=eq.${encodeURIComponent(userId)}&select=user_id,state`, headers))?.[0];
+    await fetch(`${db}/${TABLE}?telegram_chat_id=eq.${encodeURIComponent(chatId)}&user_id=neq.${encodeURIComponent(userId)}`, { method: "PATCH", headers: { ...headers, Prefer: "return=minimal" }, body: JSON.stringify({ telegram_chat_id: null }) });
+    const r = await fetch(`${db}/${TABLE}?on_conflict=user_id`, { method: "POST", headers: { ...headers, Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ user_id: userId, state: row?.state ?? DEFAULT_STATE, telegram_chat_id: chatId, updated_at: new Date().toISOString() }) });
+    if (!r.ok) return reply("Telegramni ulab bo'lmadi. Birozdan keyin qayta urinib ko'ring.");
+    return reply("✅ <b>Telegram ulandi!</b>\n\nEndi qarz eslatmalari, hisobotlar va bot orqali qo'shilgan yozuvlar shu yerga keladi. Ilovaga qaytishingiz mumkin.", { reply_markup: { inline_keyboard: [APP_BUTTON] } });
+  }
   if (message && /^\/(start|help|yordam)\b/i.test(text)) {
     const code = (text.match(/^\/start\s+ref_?([A-Z2-9]{8})\b/i)?.[1] || "").toUpperCase();
     let invited = false;
@@ -1265,6 +1294,13 @@ Deno.serve(async (req) => {
       const r = await fetch(`https://api.telegram.org/bot${botToken}/sendDocument`, { method: "POST", body: form }).catch(() => null);
       if (!r?.ok) return response({ ok: false, error: "Bot faylni yubora olmadi." }, 400);
       return response({ ok: true });
+    }
+    if (body.action === "telegram_link_url") {
+      if (!botToken) return response({ ok: false, error: "Telegram bot serverda sozlanmagan." }, 503);
+      const token = await signLinkToken(userId, serviceKey);
+      if (!token) return response({ ok: false, error: "Ulash havolasini yaratib bo'lmadi." }, 500);
+      const bot = await tgCall(botToken, "getMe", {}).then((r: any) => r?.result?.username || "pulim_bott").catch(() => "pulim_bott");
+      return response({ ok: true, url: `https://t.me/${bot}?start=${token}` });
     }
     if (body.action === "link_telegram") {
       if (!botToken) return response({ ok: false, error: "Telegram bot serverda sozlanmagan." }, 503);
