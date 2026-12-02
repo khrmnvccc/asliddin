@@ -7,8 +7,10 @@ const REFERRAL_CODES = "finance_referral_codes";
 const REFERRALS = "finance_referrals";
 const REFERRAL_ADMINS = "finance_referral_payout_admins";
 const SUPPORT = "support_messages";
+const LOGIN_REQ = "tg_login_requests";
+const LOGIN_TTL = 15 * 60e3;
 // Bump APP_VERSION on each site release: a new URL makes Telegram load the fresh page instead of its cached copy.
-const APP_VERSION = "20261202c";
+const APP_VERSION = "20261202d";
 const APP_URL = `${Deno.env.get("APP_URL") || "https://khrmnvccc.github.io/asliddin/"}?v=${APP_VERSION}`;
 const LOGIN_DOMAIN = "khrmnvccc.github.io";
 const REFERRAL_REWARD = 10000;
@@ -704,6 +706,14 @@ async function sessionFor(supabaseUrl: string, serviceKey: string, publishableKe
 }
 
 // The bot opens an account for anyone who shares their own phone number. The login is the number.
+// "Telegram orqali kirish": after /start ln<nonce> the bot asks the owner to confirm, then the app's poll gets a session.
+async function loginAsk(db: string, headers: Record<string, string>, chatId: string, reply: (text: string, extra?: Record<string, unknown>) => Promise<unknown>) {
+  const since = new Date(Date.now() - LOGIN_TTL).toISOString();
+  const row = (await restJson(`${db}/${LOGIN_REQ}?chat_id=eq.${encodeURIComponent(chatId)}&confirmed_at=is.null&used_at=is.null&created_at=gte.${since}&select=nonce&order=created_at.desc&limit=1`, headers).catch(() => []))?.[0];
+  if (!row) return false;
+  await reply("🔐 <b>Ilovaga kirish</b>\n\nPulim ilovasi hisobingizga kirmoqchi. Buni siz so'ragan bo'lsangiz, pastdagi tugmani bosing.", { reply_markup: { inline_keyboard: [[{ text: "✅ Ha, ilovaga kirish", callback_data: `lnok:${row.nonce}` }]] } });
+  return true;
+}
 async function registerByContact(db: string, headers: Record<string, string>, supabaseUrl: string, serviceKey: string, botToken: string, from: any, contact: any, reply: (text: string, extra?: Record<string, unknown>) => Promise<unknown>, photoReply: (image: string, text: string, extra?: Record<string, unknown>) => Promise<unknown> = (_i, t, e) => reply(t, e)) {
   const chatId = String(from.id);
   if (String(contact?.user_id || "") !== chatId) return reply("Iltimos, pastdagi tugma orqali <b>o'zingizning</b> raqamingizni yuboring.", { reply_markup: CONTACT_KEYBOARD });
@@ -712,6 +722,7 @@ async function registerByContact(db: string, headers: Record<string, string>, su
   const linked = await restJson(`${db}/${TABLE}?telegram_chat_id=eq.${encodeURIComponent(chatId)}&select=user_id&limit=1`, headers);
   if (linked?.length) {
     await reply("✅ Hisobingiz allaqachon ochilgan.", { reply_markup: { remove_keyboard: true } });
+    if (await loginAsk(db, headers, chatId, reply)) return;
     return reply("Ilovani pastdagi tugma orqali oching. Brauzerdan kirish uchun parol kerak bo'lsa, /parol deb yozing.", { reply_markup: { inline_keyboard: [APP_BUTTON] } });
   }
   const admin = authAdmin(supabaseUrl, serviceKey);
@@ -727,7 +738,8 @@ async function registerByContact(db: string, headers: Record<string, string>, su
   const created_text = tpl(await loadTemplates(db, headers), "account_created", { ism: name, login, parol: password });
   // The login and password must reach the user even if the edited text dropped them.
   const creds = created_text.includes(password) ? "" : `\n\nLogin: <code>${login}</code>\nParol: <code>${password}</code>`;
-  return photoReply("ready", `${created_text}${creds}\n\n${HELP_TEXT}`, { reply_markup: { inline_keyboard: [APP_BUTTON] } });
+  await photoReply("ready", `${created_text}${creds}\n\n${HELP_TEXT}`, { reply_markup: { inline_keyboard: [APP_BUTTON] } });
+  await loginAsk(db, headers, chatId, reply);
 }
 const HELP_TEXT = [
   "✍️ <b>Kirim va xarajatni shu yerga yozing</b> — ilovani ochish shart emas.",
@@ -786,6 +798,23 @@ async function handleTelegramUpdate(update: any, supabaseUrl: string, serviceKey
 
   const text = String(message?.text || message?.caption || "").trim();
   if (message?.contact) return registerByContact(db, headers, supabaseUrl, serviceKey, botToken, from, message.contact, reply, photoReply);
+  const loginNonce = message ? text.match(/^\/start\s+ln([0-9a-f]{32})\b/)?.[1] : "";
+  if (loginNonce) {
+    const since = new Date(Date.now() - LOGIN_TTL).toISOString();
+    const claimed = await restJson(`${db}/${LOGIN_REQ}?nonce=eq.${loginNonce}&created_at=gte.${since}&used_at=is.null&or=(chat_id.is.null,chat_id.eq.${chatId})`, headers, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ chat_id: chatId }) }).catch(() => []);
+    if (!claimed?.length) return reply("⏳ Bu kirish havolasi eskirgan. Ilovada <b>Telegram orqali kirish</b> tugmasini qayta bosing.");
+    const has = !!(await restJson(`${db}/${TABLE}?telegram_chat_id=eq.${encodeURIComponent(chatId)}&select=user_id&limit=1`, headers).catch(() => []))?.length;
+    if (has) return loginAsk(db, headers, chatId, reply);
+    return photoReply("welcome", `${tpl(await loadTemplates(db, headers), "welcome", { ism: String(from.first_name || "").slice(0, 40) || "do'stim" })}\n\nRaqamingizni yuborganingizdan keyin ilovaga o'zi kirasiz.`, { reply_markup: CONTACT_KEYBOARD });
+  }
+  const loginOk = callback ? String(callback.data || "").match(/^lnok:([0-9a-f]{32})$/)?.[1] : "";
+  if (loginOk) {
+    const since = new Date(Date.now() - LOGIN_TTL).toISOString();
+    const done = await restJson(`${db}/${LOGIN_REQ}?nonce=eq.${loginOk}&chat_id=eq.${chatId}&created_at=gte.${since}&used_at=is.null`, headers, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ confirmed_at: new Date().toISOString() }) }).catch(() => []);
+    await tgCall(botToken, "answerCallbackQuery", { callback_query_id: callback.id, text: done?.length ? "Tasdiqlandi ✓" : "Havola eskirgan", show_alert: !done?.length });
+    if (!done?.length) return;
+    return tgCall(botToken, "editMessageText", { chat_id: chatId, message_id: callback.message?.message_id, parse_mode: "HTML", text: "✅ <b>Tasdiqlandi!</b>\n\nIlovaga qayting, u o'zi ochiladi.", reply_markup: { inline_keyboard: [[{ text: "📲 Ilovaga qaytish", url: APP_URL.split("?")[0] }]] } });
+  }
   const linkToken = message ? text.match(/^\/start\s+(lk[0-9a-z]{59})\b/)?.[1] : "";
   if (linkToken) {
     const userId = await readLinkToken(linkToken, serviceKey);
@@ -976,6 +1005,34 @@ Deno.serve(async (req) => {
       const headers = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" };
       const account = (await restJson(`${supabaseUrl.replace(/\/$/, "")}/rest/v1/${TABLE}?telegram_chat_id=eq.${encodeURIComponent(chatId)}&select=user_id&order=updated_at.desc&limit=1`, headers))?.[0];
       if (!account) return response({ ok: false, error: "Hisob topilmadi. Botga raqamingizni yuborib hisob oching.", needsSignup: true }, 404);
+      const admin = authAdmin(supabaseUrl, serviceKey);
+      const user = await restJson(`${admin.url}/${account.user_id}`, admin.headers);
+      if (!user?.email) return response({ ok: false, error: "Hisob topilmadi." }, 404);
+      try {
+        const session = await sessionFor(supabaseUrl, serviceKey, req.headers.get("apikey") || "", user.email);
+        return response({ ok: true, session, username: String(user.email).split("@")[0] });
+      } catch { return response({ ok: false, error: "Kirib bo'lmadi. Qayta urinib ko'ring." }, 500); }
+    }
+    if (body.action === "tg_login_start" || body.action === "tg_login_poll") {
+      if (!supabaseUrl || !serviceKey || !botToken) return response({ ok: false, error: "Server is not configured" }, 503);
+      const headers = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" };
+      const root = `${supabaseUrl.replace(/\/$/, "")}/rest/v1`;
+      if (body.action === "tg_login_start") {
+        const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+        await restJson(`${root}/${LOGIN_REQ}`, headers, { method: "POST", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ nonce }) });
+        restJson(`${root}/${LOGIN_REQ}?created_at=lt.${new Date(Date.now() - 864e5).toISOString()}`, headers, { method: "DELETE", headers: { Prefer: "return=minimal" } }).catch(() => 0);
+        return response({ ok: true, nonce, url: `https://t.me/${await botUsername(botToken) || "Kalkulyator_doxodbot"}?start=ln${nonce}`, ttl: LOGIN_TTL });
+      }
+      const nonce = String(body.nonce || "");
+      if (!/^[0-9a-f]{32}$/.test(nonce)) return response({ ok: false, error: "So'rov noto'g'ri." }, 400);
+      const row = (await restJson(`${root}/${LOGIN_REQ}?nonce=eq.${nonce}&select=created_at,chat_id,confirmed_at,used_at`, headers))?.[0];
+      if (!row || row.used_at || Date.now() - Date.parse(row.created_at) > LOGIN_TTL) return response({ ok: false, expired: true, error: "Kirish vaqti tugadi. Qayta urinib ko'ring." }, 410);
+      if (!row.chat_id || !row.confirmed_at) return response({ ok: true, pending: true, opened: !!row.chat_id });
+      const account = (await restJson(`${root}/${TABLE}?telegram_chat_id=eq.${encodeURIComponent(row.chat_id)}&select=user_id,expires_at&order=updated_at.desc&limit=1`, headers))?.[0];
+      if (!account) return response({ ok: true, pending: true, opened: true });
+      if (account.expires_at && Date.parse(account.expires_at) <= Date.now()) return response({ ok: false, error: "Hisobingiz bloklangan." }, 403);
+      const used = await restJson(`${root}/${LOGIN_REQ}?nonce=eq.${nonce}&used_at=is.null`, headers, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ used_at: new Date().toISOString() }) });
+      if (!used?.length) return response({ ok: false, expired: true, error: "Bu kirish allaqachon ishlatilgan." }, 410);
       const admin = authAdmin(supabaseUrl, serviceKey);
       const user = await restJson(`${admin.url}/${account.user_id}`, admin.headers);
       if (!user?.email) return response({ ok: false, error: "Hisob topilmadi." }, 404);
