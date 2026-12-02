@@ -1006,6 +1006,8 @@ Deno.serve(async (req) => {
     const isAdmin = async () => !!(await restJson(`${root}/${REFERRAL_ADMINS}?user_id=eq.${encodeURIComponent(userId)}&select=user_id`, dbHeaders))?.length;
     const chatIdOf = async (id: string) => (await restJson(`${dbUrl}?user_id=eq.${encodeURIComponent(id)}&select=telegram_chat_id`, dbHeaders))?.[0]?.telegram_chat_id || null;
 
+    // Opening the app: the admin flag and the tour are read alongside the account, not after it.
+    const loadExtras = body.action === "load" ? Promise.all([isAdmin().catch(() => false), loadTour(root, dbHeaders)]) : null;
     const accountResponse = await fetch(`${dbUrl}?user_id=eq.${encodeURIComponent(userId)}&select=expires_at,subscription_paid_at,telegram_chat_id,state`, { headers: dbHeaders });
     if (!accountResponse.ok) return response({ ok: false, error: "Could not check subscription" }, 500);
     const accountRows = await accountResponse.json();
@@ -1031,7 +1033,7 @@ Deno.serve(async (req) => {
         const credited = await captureReferral(body.referralTicket, serviceKey, dbUrl, dbHeaders, userId, String(authUser.email || "").split("@")[0], body.referralTicket ? await createdAt() : "", expiresAt || null, accountRows[0]?.subscription_paid_at || null);
         if (credited && botToken) await sendTelegram(botToken, await chatIdOf(credited), `🎉 <b>Taklifingiz ishladi!</b>\n\n${html(String(authUser.email || "").split("@")[0])} obuna bo'ldi. Sizga ${som(REFERRAL_REWARD)} mukofot hisoblandi — tez orada kartangizga o'tkaziladi.`);
       } catch { /* Referral attribution must not block account access. */ }
-      const [admin, tour] = await Promise.all([isAdmin(), loadTour(root, dbHeaders)]);
+      const [admin, tour] = await (loadExtras || Promise.all([isAdmin(), loadTour(root, dbHeaders)]));
       return response({ ok: true, state: accountRows[0]?.state ?? DEFAULT_STATE, telegramLinked: !!accountRows[0]?.telegram_chat_id, isAdmin: admin, tour, serverTime: Date.now() });
     }
     if (body.action === "referrals") {
