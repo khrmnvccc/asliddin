@@ -8,7 +8,7 @@ const REFERRALS = "finance_referrals";
 const REFERRAL_ADMINS = "finance_referral_payout_admins";
 const SUPPORT = "support_messages";
 // Bump APP_VERSION on each site release: a new URL makes Telegram load the fresh page instead of its cached copy.
-const APP_VERSION = "20261202b";
+const APP_VERSION = "20261202c";
 const APP_URL = `${Deno.env.get("APP_URL") || "https://khrmnvccc.github.io/asliddin/"}?v=${APP_VERSION}`;
 const LOGIN_DOMAIN = "khrmnvccc.github.io";
 const REFERRAL_REWARD = 10000;
@@ -459,7 +459,7 @@ async function notifyChanges(botToken: string, chat: string, prev: any, next: an
 
 // How each bot message looks: picture ("auto" = by record type, "" = none), item button and app button.
 const STYLE_KEY = "tpl_style";
-const IMAGES = ["income", "expense", "debt", "payment", "reminder", "deleted", "welcome", "ready", "goal", "budget", "recurring", "category", "lock"];
+const IMAGES = ["income", "expense", "debt", "payment", "reminder", "deleted", "welcome", "ready", "goal", "budget", "recurring", "category", "lock", "support"];
 // Pictures the admin uploaded: id -> Telegram file id and a small preview for the admin panel.
 const CUSTOM_IMG_KEY = "img_custom";
 let CUSTOM_IMGS: Record<string, { name: string; fid: string; thumb: string }> = {};
@@ -1015,8 +1015,9 @@ Deno.serve(async (req) => {
           const admins = (await restJson(`${root}/${REFERRAL_ADMINS}?select=user_id`, headers)) || [];
           if (!admins.length) return;
           const chats = (await restJson(`${root}/${TABLE}?user_id=in.(${admins.map((a: any) => a.user_id).join(",")})&telegram_chat_id=not.is.null&select=telegram_chat_id`, headers)) || [];
-          const msg = `🆘 <b>Supportga yangi xabar</b>\n\n👤 ${html(name || "Ismsiz")}${login ? ` (<code>${html(login)}</code>)` : ""}\n📞 ${html(contact)}\n\n${html(text)}\n\n<i>Javob berish: Admin panel → Murojaatlar</i>`;
-          await Promise.all(chats.map((c: any) => sendTelegram(botToken, String(c.telegram_chat_id), msg)));
+          const short = text.length > 650 ? `${text.slice(0, 650)}…` : text;
+          const msg = `🆘 <b>Supportga yangi xabar</b>\n\n👤 ${html(name || "Ismsiz")}${login ? ` (<code>${html(login)}</code>)` : ""}\n📞 ${html(contact)}\n\n💬 ${html(short)}`;
+          await Promise.all(chats.map((c: any) => sendCard(botToken, String(c.telegram_chat_id), msg, { image: "support", open: "support", label: "🆘 Murojaatlarni ochish", app: false })));
         })().catch(() => 0);
         // deno-lint-ignore no-explicit-any
         const runtime = (globalThis as any).EdgeRuntime;
@@ -1375,7 +1376,7 @@ Deno.serve(async (req) => {
       if (!botToken) return response({ ok: false, error: "Telegram bot serverda sozlanmagan." }, 503);
       const token = await signLinkToken(userId, serviceKey);
       if (!token) return response({ ok: false, error: "Ulash havolasini yaratib bo'lmadi." }, 500);
-      const bot = await tgCall(botToken, "getMe", {}).then((r: any) => r?.result?.username || "pulim_bott").catch(() => "pulim_bott");
+      const bot = await tgCall(botToken, "getMe", {}).then((r: any) => r?.result?.username || "Kalkulyator_doxodbot").catch(() => "Kalkulyator_doxodbot");
       return response({ ok: true, url: `https://t.me/${bot}?start=${token}` });
     }
     if (body.action === "link_telegram") {

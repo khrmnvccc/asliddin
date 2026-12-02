@@ -20,4 +20,4 @@ Sayt `https://<login>.github.io/<repo>/sayt/` manzilida ochiladi.
 
 - Narxlar: `index.html` ichida `class="price"` qatorlari.
 - Aksiya banneri: `class="promo"` bloki (aksiya tugasa, shu blokni o‘chiring).
-- Bot havolasi: `t.me/pulim_bott`, obuna uchun: `t.me/khrmnvccc`.
+- Bot havolasi: `t.me/Kalkulyator_doxodbot`, obuna uchun: `t.me/khrmnvccc`.
