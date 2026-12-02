@@ -1255,13 +1255,13 @@ Deno.serve(async (req) => {
       if (!chat) return response({ ok: false, error: "Telegram ulanmagan." }, 400);
       const name = String(body.name || "");
       const data = String(body.data || "");
-      if (!/^[\w .()'-]{1,80}\.(csv|pdf)$/i.test(name) || !data || data.length > 4_000_000) return response({ ok: false, error: "Fayl noto'g'ri." }, 400);
+      if (!/^[\w .()'-]{1,80}\.(csv|pdf|xlsx)$/i.test(name) || !data || data.length > 4_000_000) return response({ ok: false, error: "Fayl noto'g'ri." }, 400);
       let bytes: Uint8Array;
       try { bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0)); } catch { return response({ ok: false, error: "Fayl noto'g'ri." }, 400); }
       const form = new FormData();
       form.append("chat_id", String(chat));
       form.append("caption", String(body.caption || "").slice(0, 900));
-      form.append("document", new Blob([bytes], { type: name.endsWith(".pdf") ? "application/pdf" : "text/csv" }), name);
+      form.append("document", new Blob([bytes], { type: name.endsWith(".pdf") ? "application/pdf" : name.endsWith(".xlsx") ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" : "text/csv" }), name);
       const r = await fetch(`https://api.telegram.org/bot${botToken}/sendDocument`, { method: "POST", body: form }).catch(() => null);
       if (!r?.ok) return response({ ok: false, error: "Bot faylni yubora olmadi." }, 400);
       return response({ ok: true });
