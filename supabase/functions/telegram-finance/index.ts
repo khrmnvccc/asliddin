@@ -6,8 +6,9 @@ const REMINDERS = "debt_reminder_deliveries";
 const REFERRAL_CODES = "finance_referral_codes";
 const REFERRALS = "finance_referrals";
 const REFERRAL_ADMINS = "finance_referral_payout_admins";
+const SUPPORT = "support_messages";
 // Bump APP_VERSION on each site release: a new URL makes Telegram load the fresh page instead of its cached copy.
-const APP_VERSION = "20261202a";
+const APP_VERSION = "20261202b";
 const APP_URL = `${Deno.env.get("APP_URL") || "https://khrmnvccc.github.io/asliddin/"}?v=${APP_VERSION}`;
 const LOGIN_DOMAIN = "khrmnvccc.github.io";
 const REFERRAL_REWARD = 10000;
@@ -983,6 +984,46 @@ Deno.serve(async (req) => {
         return response({ ok: true, session, username: String(user.email).split("@")[0] });
       } catch { return response({ ok: false, error: "Kirib bo'lmadi. Qayta urinib ko'ring." }, 500); }
     }
+    if (body.action === "support_send") {
+      // Anyone can write to support, even without an account (e.g. a forgotten password).
+      if (!supabaseUrl || !serviceKey) return response({ ok: false, error: "Server is not configured" }, 503);
+      const clip = (v: unknown, n: number) => String(v ?? "").replace(/\s+$/g, "").trim().slice(0, n);
+      const text = clip(body.text, 2000), name = clip(body.name, 60), contact = clip(body.contact, 80);
+      if (text.length < 3) return response({ ok: false, error: "Xabarni yozing." }, 400);
+      if (!contact) return response({ ok: false, error: "Telefon yoki Telegram manzilingizni yozing — javob shu yerga keladi." }, 400);
+      const headers = { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" };
+      const root = `${supabaseUrl.replace(/\/$/, "")}/rest/v1`;
+      const ip = (req.headers.get("x-forwarded-for") || "").split(",")[0].trim() || req.headers.get("cf-connecting-ip") || "?";
+      const ipHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", enc.encode(`${ip}|${serviceKey.slice(-16)}`)))].slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
+      const hourAgo = new Date(Date.now() - 36e5).toISOString();
+      const [mine, all] = await Promise.all([
+        restJson(`${root}/${SUPPORT}?ip_hash=eq.${ipHash}&created_at=gte.${hourAgo}&select=id&limit=10`, headers),
+        restJson(`${root}/${SUPPORT}?created_at=gte.${hourAgo}&select=id&limit=300`, headers),
+      ]);
+      if ((mine || []).length >= 5 || (all || []).length >= 300) return response({ ok: false, error: "Juda ko‘p xabar yuborildi. Birozdan keyin qayta urinib ko‘ring." }, 429);
+      // A signed-in sender is linked to their account, so the admin's reply reaches them in the bot.
+      let userId: string | null = null, login = "";
+      const token = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
+      if (token && token.split(".").length === 3) {
+        // deno-lint-ignore no-explicit-any
+        const u: any = await verifyJwt(token, supabaseUrl).catch(() => null);
+        if (u && UUID_RE.test(String(u.id || ""))) { userId = u.id; login = String(u.email || "").split("@")[0]; }
+      }
+      const row = (await restJson(`${root}/${SUPPORT}`, headers, { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ name, contact, text, user_id: userId, login, ip_hash: ipHash }) }))?.[0];
+      if (botToken) {
+        const job = (async () => {
+          const admins = (await restJson(`${root}/${REFERRAL_ADMINS}?select=user_id`, headers)) || [];
+          if (!admins.length) return;
+          const chats = (await restJson(`${root}/${TABLE}?user_id=in.(${admins.map((a: any) => a.user_id).join(",")})&telegram_chat_id=not.is.null&select=telegram_chat_id`, headers)) || [];
+          const msg = `🆘 <b>Supportga yangi xabar</b>\n\n👤 ${html(name || "Ismsiz")}${login ? ` (<code>${html(login)}</code>)` : ""}\n📞 ${html(contact)}\n\n${html(text)}\n\n<i>Javob berish: Admin panel → Murojaatlar</i>`;
+          await Promise.all(chats.map((c: any) => sendTelegram(botToken, String(c.telegram_chat_id), msg)));
+        })().catch(() => 0);
+        // deno-lint-ignore no-explicit-any
+        const runtime = (globalThis as any).EdgeRuntime;
+        if (runtime?.waitUntil) runtime.waitUntil(job); else await job;
+      }
+      return response({ ok: true, id: row?.id ?? null });
+    }
     const publishableKey = req.headers.get("apikey") || "";
     const accessToken = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
     if (!supabaseUrl || !serviceKey) return response({ ok: false, error: "Server is not configured" }, 503);
@@ -1138,6 +1179,39 @@ Deno.serve(async (req) => {
               reminders7: (reminders || []).length,
             },
           });
+        }
+        if (body.action === "admin_support") {
+          const [rows, users] = await Promise.all([
+            restJson(`${root}/${SUPPORT}?select=id,created_at,name,contact,text,user_id,login,status,reply,replied_at&order=created_at.desc&limit=300`, dbHeaders),
+            listUsers(),
+          ]);
+          // Match a phone typed on the login screen to an account (login = phone digits).
+          const byLogin = new Map<string, string>(users.map((u: any) => [loginOf(u.email), u.id]));
+          const chats = new Set(((await restJson(`${dbUrl}?telegram_chat_id=not.is.null&select=user_id`, dbHeaders)) || []).map((a: any) => a.user_id));
+          const list = (rows || []).map((r: any) => {
+            const digits = String(r.contact || "").replace(/\D/g, "");
+            const uid = r.user_id || byLogin.get(r.login) || (digits.length >= 9 ? byLogin.get(digits) || byLogin.get("998" + digits.slice(-9)) : "") || null;
+            return { ...r, matchedUserId: uid, matchedLogin: uid ? loginOf(users.find((u: any) => u.id === uid)?.email) : "", canReply: !!uid && chats.has(uid) };
+          });
+          return response({ ok: true, messages: list, unread: list.filter((m: any) => m.status === "new").length });
+        }
+        if (body.action === "admin_support_status") {
+          const id = Number(body.id);
+          if (!Number.isInteger(id) || id <= 0) return response({ ok: false, error: "Xabar topilmadi." }, 400);
+          if (body.delete) { await restJson(`${root}/${SUPPORT}?id=eq.${id}`, dbHeaders, { method: "DELETE", headers: { Prefer: "return=minimal" } }); return response({ ok: true }); }
+          await restJson(`${root}/${SUPPORT}?id=eq.${id}`, dbHeaders, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ status: body.status === "new" ? "new" : "done" }) });
+          return response({ ok: true });
+        }
+        if (body.action === "admin_support_reply") {
+          const id = Number(body.id);
+          if (!Number.isInteger(id) || id <= 0) return response({ ok: false, error: "Xabar topilmadi." }, 400);
+          const text = cleanText(body.text);
+          needTarget();
+          if (!botToken) return response({ ok: false, error: "Bot sozlanmagan." }, 503);
+          const ok = await sendTelegram(botToken, await chatIdOf(target), `💬 <b>Support javobi</b>\n\n${html(text)}`);
+          if (!ok) return response({ ok: false, error: "Javob yetib bormadi: bu odamning Telegrami ulanmagan. Unga telefon yoki Telegram orqali yozing." }, 400);
+          await restJson(`${root}/${SUPPORT}?id=eq.${id}`, dbHeaders, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ status: "done", reply: text, replied_at: new Date().toISOString() }) });
+          return response({ ok: true });
         }
         if (body.action === "admin_set_password") {
           needTarget();
