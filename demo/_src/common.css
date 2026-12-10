@@ -1,0 +1,45 @@
+/* Barcha 3 dizayn uchun umumiy: shisha (blur) effektlari olib tashlanadi, ranglar o'zgaruvchilardan */
+*{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+body{background:var(--bg)!important;font-family:var(--font)!important;color:var(--tx);letter-spacing:var(--ls,-.01em)}
+body::before{display:none!important}
+nav button,.rp-mon button,input,select,textarea,button{font-family:var(--font)!important}
+#app{padding-top:46px!important}
+.ttl,h2,.bv,.sv,.dv,.rp-top h1,.p-tot b,.np-h h2,.np-sum b,.vb-amt,.fx-amt input,.pf-nm,.kx-prof b,.rp-sum b,.pd-a b,.rp-dh b{font-family:var(--fontd)!important}
+.ttl{text-transform:var(--ttl-tt,uppercase)!important;font-weight:var(--dw,800)!important;letter-spacing:var(--dls,-.03em)!important}
+h2{font-weight:var(--dw,800)!important}
+.card,.stat,.q,.dg,.adm-tpl,.ref-stat,.rem-panel,.tp-sec,.rp-sum button,.ms,.rp-act button,.kx-prof,.qa .q,.auth-card{background:var(--card)!important;border:var(--bd)!important;box-shadow:var(--sh)!important;border-radius:var(--r)!important}
+.stat{background:var(--card)!important}
+.card:hover,.stat:hover{transform:none}
+.bal-card,body .bal-card{background:var(--hero)!important;color:var(--herotx)!important;border:var(--herobd,0)!important;box-shadow:var(--herosh,none)!important;border-radius:var(--rh,var(--r))!important}
+body .bal-card .bl{color:var(--herotx)!important;opacity:.7!important}
+.bal-card .bf>div,.bal-card .bf>div:first-child,.bal-card .bf>div:last-child{background:var(--herochip)!important;border:0!important}
+.bal-card .bf b{color:var(--herotx)!important}.bal-card .bf em{color:var(--herotx)!important;opacity:.7}
+.bal-card .bf>div:first-child .bi{color:var(--heroin)!important;background:var(--herochip2)!important}.bal-card .bf>div:last-child .bi{color:var(--heroout)!important;background:var(--herochip2)!important}
+.bal-card .bf>div:first-child b,.bal-card .bf>div:last-child b{color:var(--herotx)!important}.bal-card .bf>div:first-child em,.bal-card .bf>div:last-child em{color:var(--herotx)!important}
+nav{background:var(--nav)!important;border:var(--navbd,0)!important;box-shadow:var(--navsh)!important;border-radius:var(--rn)!important}
+nav button{color:var(--navmu)!important;border-radius:calc(var(--rn) - 6px)!important}
+nav button.on{color:var(--navon)!important;background:var(--navonbg)!important}
+nav .fab .ic{background:var(--fab)!important;color:var(--fabtx)!important;box-shadow:var(--fabsh)!important;border-radius:var(--rfab,50%)!important}
+.btn:not(.g){background:var(--ac)!important;color:var(--actx)!important;box-shadow:none!important;border-radius:var(--rb)!important}
+.btn.g{border-radius:var(--rb)!important}
+dialog .btn.fx-save{background:var(--ac)!important;color:var(--actx)!important;border-radius:var(--rb)!important}
+dialog .btn.fx-save.in{background:var(--in)!important;color:#fff!important}
+dialog{background:var(--solid)!important;border-radius:var(--rd) var(--rd) 0 0!important;box-shadow:0 -10px 40px rgb(0 0 0/.18)!important}
+.fx-list,.vb-list,.vb-acts,.sp-tg,.np-faq details{background:var(--fill)!important;border-radius:calc(var(--r) - 4px)!important}
+.pt,.seg,.fx-t,.fx-cur{background:var(--fill)!important}
+.pt button.on,.seg .on,.fx-t #bi.on,.fx-t #bo.on,.fx-cur button.on{background:var(--segon)!important;box-shadow:none!important}
+.pt button.on{color:var(--segontx)!important}
+input,select,textarea{background:var(--fill);border-color:var(--br)}
+.p-add{border-color:color-mix(in srgb,var(--ac2) 55%,transparent)!important;color:var(--ac2)!important;border-radius:var(--r)!important}
+.bar{background:var(--fill)!important}
+.rp-mon .on,nav button.on{font-weight:700}
+.rp-mon .on{color:var(--segontx)!important;background:var(--segon)!important}
+.rp-act button{color:var(--tx)!important}
+.kx-ava,.pf-ava{background:var(--ac)!important;color:var(--actx)!important}
+.tag{border-radius:var(--rtag,99px)}
+#toast{background:var(--tx)!important;color:var(--bg)!important}
+.chart text.sel{fill:var(--ac2)}
+.mp{font-weight:700}
+.fx-cur button.on,.seg .on{color:var(--segontx)!important}
+.pt button.on em{background:color-mix(in srgb,var(--segontx) 22%,transparent)!important;color:var(--segontx)!important}
+.av,.av.out{background:color-mix(in srgb,var(--k) 14%,transparent)!important;box-shadow:none!important;border-radius:var(--rav,14px)!important}.av .ic,.av.out .ic{color:var(--k)!important}

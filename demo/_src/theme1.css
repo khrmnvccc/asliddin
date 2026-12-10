@@ -1,0 +1,26 @@
+/*FONT https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap */
+/*L*/
+--font:Onest,system-ui,sans-serif;--fontd:Onest,system-ui,sans-serif;--dw:800;--dls:-.035em;--ttl-tt:none;
+--bg:#eef4f0;--card:#ffffff;--solid:#ffffff;--fill:#e7efe9;--edge:transparent;--tx:#0d1f17;--mu:#5d7067;--br:#dbe6df;
+--ac:#0b7a53;--ac2:#0b7a53;--actx:#fff;--in:#0e9f62;--out:#e5484d;--warn:#e88a00;
+--sh:0 1px 2px rgb(13 31 23/.05),0 6px 18px -8px rgb(13 31 23/.12);--bd:0;--glass:#fff;--backdrop:#eef4f0;
+--r:22px;--rh:28px;--rb:16px;--rd:28px;--rn:26px;
+--hero:radial-gradient(120% 90% at 100% 0%,#1fbf83 0%,transparent 55%),linear-gradient(150deg,#0b7a53,#064a33);--herotx:#fff;--herochip:rgb(255 255 255/.12);--herochip2:rgb(255 255 255/.92);--heroin:#0b7a53;--heroout:#e5484d;--herosh:0 18px 36px -16px rgb(6 74 51/.6);
+--nav:#0d1f17;--navsh:0 14px 34px -10px rgb(13 31 23/.45);--navmu:rgb(255 255 255/.55);--navon:#fff;--navonbg:rgb(255 255 255/.1);
+--fab:#3ee09a;--fabtx:#062e20;--fabsh:0 10px 24px -6px rgb(62 224 154/.6),0 0 0 5px var(--bg);
+--segon:#fff;--segontx:#0b7a53;
+/*D*/
+--bg:#07130e;--card:#0f1f18;--solid:#0f1f18;--fill:#173027;--tx:#e8f3ed;--mu:#8ba79a;--br:#1d3a2e;
+--ac:#3ee09a;--ac2:#3ee09a;--actx:#062e20;--in:#3ee09a;--out:#ff6b6b;--warn:#ffb020;
+--sh:0 0 0 1px #173027;--glass:#0f1f18;--backdrop:#07130e;
+--hero:radial-gradient(120% 90% at 100% 0%,#1fbf83 0%,transparent 55%),linear-gradient(150deg,#0b7a53,#053522);
+--nav:#132a20;--navsh:0 0 0 1px #1d3a2e,0 14px 34px -10px #000;
+--fabsh:0 10px 24px -6px rgb(62 224 154/.45),0 0 0 5px var(--bg);
+--segon:#24453a;--segontx:#3ee09a;
+/*X*/
+.bv{font-size:38px!important}
+.qa .q .ic{background:var(--fill)!important;border-radius:14px!important;width:44px!important;height:44px!important;padding:11px!important}
+.qa .q{gap:8px!important;padding:12px 0!important}
+.pd-av{background:linear-gradient(145deg,#3ee09a,#0b7a53)!important;color:#fff!important}.pl.t .pd-av{background:linear-gradient(145deg,#ffc75a,#e88a00)!important}
+.stat .chip{background:var(--fill)!important}.stat .chip .ic{color:var(--ac2)!important}
+.hd .ttl{font-size:26px}

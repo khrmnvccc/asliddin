@@ -1,0 +1,35 @@
+/*FONT https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap */
+/*L*/
+--font:Inter,system-ui,sans-serif;--fontd:Sora,Inter,sans-serif;--dw:700;--dls:-.04em;--ttl-tt:none;
+--bg:#f4f4f1;--card:#ffffff;--solid:#ffffff;--fill:#ececE8;--edge:transparent;--tx:#0c0c0e;--mu:#6b6b72;--br:#e4e4df;
+--ac:#0c0c0e;--ac2:#4a5d00;--actx:#d4ff3a;--in:#2f9e44;--out:#f03e3e;--warn:#f59f00;
+--sh:none;--bd:1px solid #e6e6e1;--glass:#fff;--backdrop:#f4f4f1;
+--r:26px;--rh:32px;--rav:50%;--rb:99px;--rd:32px;--rn:99px;
+--hero:#0c0c0e;--herotx:#fff;--herochip:#1c1c20;--herochip2:#d4ff3a;--heroin:#0c0c0e;--heroout:#0c0c0e;--herosh:none;
+--nav:#0c0c0e;--navsh:0 18px 40px -12px rgb(0 0 0/.5);--navmu:#8d8d94;--navon:#0c0c0e;--navonbg:#d4ff3a;
+--fab:#d4ff3a;--fabtx:#0c0c0e;--fabsh:0 0 0 5px var(--bg);
+--segon:#0c0c0e;--segontx:#d4ff3a;
+/*D*/
+--bg:#09090b;--card:#141417;--solid:#141417;--fill:#1f1f24;--tx:#f4f4f5;--mu:#8d8d96;--br:#26262c;
+--ac:#d4ff3a;--ac2:#d4ff3a;--actx:#0c0c0e;--in:#4ade80;--out:#ff6363;--warn:#fbbf24;
+--bd:1px solid #1f1f24;--glass:#141417;--backdrop:#09090b;
+--hero:linear-gradient(160deg,#d4ff3a,#a8e000);--herotx:#0c0c0e;--herochip:rgb(0 0 0/.1);--herochip2:#0c0c0e;--heroin:#d4ff3a;--heroout:#ff6363;
+--nav:#1a1a1e;--navsh:0 0 0 1px #26262c,0 18px 40px -12px #000;--navmu:#8d8d96;
+--fabsh:0 0 0 5px var(--bg),0 10px 30px -6px rgb(212 255 58/.45);
+--segon:#d4ff3a;--segontx:#0c0c0e;
+/*X*/
+.bv{font-size:42px!important;letter-spacing:-.05em!important;font-weight:600!important}
+.bal-card{padding:22px 20px!important}
+.hd .ttl{font-size:28px;font-weight:600!important}
+.qa .q{border-radius:99px!important;flex-direction:row!important;justify-content:center;padding:10px 4px!important;min-height:46px!important;font-size:11.5px!important}
+.qa{grid-template-columns:1fr 1fr!important}
+.qa .q .ic{width:22px!important;height:22px!important}
+.pd-av{background:var(--fill)!important;color:var(--tx)!important;border-radius:50%}
+.stat .chip{background:var(--fill)!important;border-radius:50%!important}
+h2{font-size:18px!important;font-weight:600!important}
+.sv,.dv,.rp-sum b,.pd-a b{font-weight:600!important}
+.kx-sq{border-radius:50%!important}
+nav .fab .ic{margin-top:0!important;width:48px!important;height:48px!important}
+nav{padding:6px!important}
+nav button{min-height:48px!important}
+nav .fab span{display:none}
