@@ -10,7 +10,7 @@ const SUPPORT = "support_messages";
 const LOGIN_REQ = "tg_login_requests";
 const LOGIN_TTL = 15 * 60e3;
 // Bump APP_VERSION on each site release: a new URL makes Telegram load the fresh page instead of its cached copy.
-const APP_VERSION = "20261202d";
+const APP_VERSION = "20261211a";
 const APP_URL = `${Deno.env.get("APP_URL") || "https://khrmnvccc.github.io/asliddin/"}?v=${APP_VERSION}`;
 const LOGIN_DOMAIN = "khrmnvccc.github.io";
 const REFERRAL_REWARD = 10000;
@@ -219,7 +219,7 @@ async function saveImgIds() {
   if (!db) return;
   try { await restJson(`${db.root}/${TEMPLATE_TABLE}?on_conflict=key`, db.headers, { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ key: IMG_IDS_KEY, enabled: true, text: JSON.stringify(IMG_IDS), updated_at: new Date().toISOString() }) }); } catch { /* next time */ }
 }
-type CardOpts = { image?: string; open?: string; label?: string; app?: boolean };
+type CardOpts = { image?: string; open?: string; label?: string; app?: boolean; markup?: Record<string, unknown> };
 function appLink(open?: string) {
   return open ? `${APP_URL}&open=${encodeURIComponent(open)}` : APP_URL;
 }
@@ -255,7 +255,7 @@ async function sendCard(botToken: string, chatId: string | null | undefined, tex
   const rows: { text: string; web_app: { url: string } }[][] = [];
   if (opts.label && opts.open) rows.push([{ text: opts.label, web_app: { url: appLink(opts.open) } }]);
   if (opts.app !== false) rows.push([{ text: "📒 Ilovani ochish", web_app: { url: APP_URL } }]);
-  const reply_markup = rows.length ? { inline_keyboard: rows } : undefined;
+  const reply_markup = opts.markup || (rows.length ? { inline_keyboard: rows } : undefined);
   try {
     if (opts.image && await sendPhotoCached(botToken, chatId, opts.image, text, reply_markup ? { reply_markup } : {})) return true;
     const r = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
@@ -351,6 +351,38 @@ const TEMPLATES: Record<string, { group: string; title: string; icon: string; hi
     text: "🔒 *PIN-kod o'rnatildi*\n\nIlovani endi PIN-kod bilan ochasiz. Unutsangiz, adminga yozing." },
   pin_off: { group: "Boshqa", title: "PIN-kod o'chirildi", icon: "lock", hint: "PIN-kod o'chirilganda.", vars: [], sample: {},
     text: "🔓 *PIN-kod o'chirildi*" },
+  many_changes: { group: "Ilovadagi o'zgarishlar", title: "Birdaniga ko'p o'zgarish", icon: "list", required: true, hint: "Ilovada bir saqlashda 6 tadan ko'p o'zgarish bo'lsa, har biri o'rniga shu bitta xabar.", vars: [{ k: "soni", l: "Nechta" }], sample: { soni: "12" },
+    text: "📋 *Ilovada {{soni}} ta o'zgarish saqlandi*\n\nBatafsil ilovada ko'ring." },
+  tx_bot: { group: "Bot javoblari", title: "Botga yozilgan kirim/xarajat", icon: "message-square", required: true, hint: "Botga \"50000 taksi\" kabi yozilganda. Ostida \"Bekor qilish\" va \"Kirim/Xarajat qilish\" tugmalari doim turadi.", vars: TX_VARS, sample: TX_SAMPLE,
+    text: "✅ *{{turi}} qo'shildi*\n\n{{kategoriya}} · *{{summa}}*\n📝 {{izoh}}\n📅 {{sana}} · {{usul}}" },
+  bot_help: { group: "Bot javoblari", title: "Qo'llanma (/yordam)", icon: "book", required: true, hint: "/yordam yozilganda, /start da va hisob ochilganda qo'shiladi. `matn` — nusxa olinadigan yozuv.", vars: [], sample: {},
+    text: "✍️ *Kirim va xarajatni shu yerga yozing* — ilovani ochish shart emas.\n\n`50000 taksi` — xarajat\n`35k ovqat` — 35 000 so'm\n`+4.5mln oylik` — kirim\n`$20 kafe` — dollarda\n`kecha 120000 benzin` — kechagi sana bilan\n\n💳 Bank yoki CardXabar xabarini shu yerga *forward* qilsangiz, summasi va turi o'zi aniqlanadi.\n\n/balans — shu oy hisoboti · /bugun — bugungi yozuvlar" },
+  bot_report: { group: "Bot javoblari", title: "Oylik hisobot (/balans)", icon: "pie-chart", required: true, hint: "/balans yozilganda.", vars: [{ k: "oy", l: "Oy" }, { k: "kirim", l: "Kirim" }, { k: "xarajat", l: "Xarajat" }, { k: "farq", l: "Farq" }, { k: "balans", l: "Balans" }, { k: "top", l: "Eng ko'p xarajatlar" }],
+    sample: { oy: "12.2026", kirim: "6 000 000 so'm", xarajat: "3 450 000 so'm", farq: "2 550 000 so'm", balans: "8 120 000 so'm", top: "🏆 Eng ko'p xarajat:\n• 🍔 Ovqat — 1 200 000 so'm\n• 🚕 Transport — 600 000 so'm" },
+    text: "📊 *{{oy}} hisoboti*\n\n💰 Kirim: *{{kirim}}*\n💸 Xarajat: *{{xarajat}}*\n📈 Farq: *{{farq}}*\n\n👛 Umumiy balans: *{{balans}}*\n\n{{top}}" },
+  bot_today: { group: "Bot javoblari", title: "Bugungi yozuvlar (/bugun)", icon: "calendar", required: true, hint: "/bugun yozilganda.", vars: [{ k: "sana", l: "Sana" }, { k: "royxat", l: "Ro'yxat" }, { k: "kirim", l: "Kirim" }, { k: "xarajat", l: "Xarajat" }],
+    sample: { sana: "11.12.2026", royxat: "💸 −35 000 so'm · 🍔 Ovqat · tushlik\n💸 −20 000 so'm · 🚕 Taksi", kirim: "0 so'm", xarajat: "55 000 so'm" },
+    text: "📅 *Bugun, {{sana}}*\n\n{{royxat}}\n\n💰 Kirim: {{kirim}} · 💸 Xarajat: {{xarajat}}" },
+  tg_linked: { group: "Bot javoblari", title: "Telegram ulandi", icon: "link", required: true, hint: "Ilova Telegramga ulanganda.", vars: [], sample: {},
+    text: "✅ *Telegram ulandi!*\n\nEndi qarz eslatmalari, hisobotlar va bot orqali qo'shilgan yozuvlar shu yerga keladi." },
+  tg_login: { group: "Bot javoblari", title: "Ilovaga kirishni tasdiqlash", icon: "lock", required: true, hint: "Ilovada \"Telegram orqali kirish\" bosilganda. Ostida \"Ha, ilovaga kirish\" tugmasi doim turadi.", vars: [], sample: {},
+    text: "🔐 *Ilovaga kirish*\n\nPulim ilovasi hisobingizga kirmoqchi. Buni siz so'ragan bo'lsangiz, pastdagi tugmani bosing." },
+  password_new: { group: "Bot javoblari", title: "Yangi parol", icon: "key-round", required: true, hint: "/parol yozilganda yoki admin parolni yangilaganda. {{login}} va {{parol}} albatta qolsin.", vars: [{ k: "login", l: "Login" }, { k: "parol", l: "Parol" }], sample: { login: "998901234567", parol: "k7m2xq9pza" },
+    text: "🔑 *Yangi parol*\n\nLogin: `{{login}}`\nParol: `{{parol}}`\n\nEski parol endi ishlamaydi." },
+  admin_message: { group: "Admin xabarlari", title: "Bir odamga xabar", icon: "message-square", required: true, hint: "Admin panel → Odamlar → xabar yuborilganda. {{xabar}} — siz yozgan matn.", vars: [{ k: "xabar", l: "Xabar" }], sample: { xabar: "Assalomu alaykum! Savolingizga javob: …" },
+    text: "💬 *Pulim jamoasidan*\n\n{{xabar}}" },
+  admin_broadcast: { group: "Admin xabarlari", title: "Hammaga xabar", icon: "megaphone", required: true, hint: "Admin panel → Hammaga xabar. {{xabar}} — siz yozgan matn.", vars: [{ k: "xabar", l: "Xabar" }], sample: { xabar: "Yangi imkoniyat — endi qarzlar uchun eslatma keladi!" },
+    text: "{{xabar}}" },
+  support_reply: { group: "Admin xabarlari", title: "Murojaatga javob", icon: "life-buoy", required: true, hint: "Admin panel → Murojaatlar → javob yozilganda.", vars: [{ k: "xabar", l: "Javob" }], sample: { xabar: "Muammo tuzatildi, ilovani qayta oching." },
+    text: "💬 *Support javobi*\n\n{{xabar}}" },
+  pin_admin: { group: "Admin xabarlari", title: "Adminga: yangi PIN", icon: "lock", required: true, hint: "Kimdir PIN qo'yganda adminlarga keladi.", vars: [{ k: "kim", l: "Kim" }, { k: "pin", l: "PIN" }], sample: { kim: "Aziz (998901234567)", pin: "1234" },
+    text: "🔒 *PIN-kod o'rnatildi*\n\n{{kim}}\nPIN: `{{pin}}`" },
+  share_remind: { group: "Qarzdorga yuboriladigan", title: "Qarz eslatmasi (qarzdorga)", icon: "send", required: true, hint: "Qarzlar → \"Eslatma yuborish\". Foydalanuvchi buni o'zi qarzdoriga yuboradi. Karta qatori karta yozilmasa tushib qoladi.", vars: [{ k: "ism", l: "Ism" }, { k: "jami", l: "Jami qarz" }, { k: "royxat", l: "Qarzlar ro'yxati" }, { k: "karta", l: "Karta" }],
+    sample: { ism: "Ali", jami: "400 000 so'm", royxat: "• 01.12.2026 — tushlik: 150 000 so'm\n• 05.12.2026: 250 000 so'm", karta: "8600 1234 5678 9012" },
+    text: "Assalomu alaykum, {{ism}}! 👋\nKichik eslatma: *{{jami}}* qarz qolgan.\n\n{{royxat}}\n\nQulay paytda qaytarib yuborsangiz, rahmat! 🙂\n💳 Karta: {{karta}}" },
+  share_split: { group: "Qarzdorga yuboriladigan", title: "Umumiy hisob-kitob", icon: "receipt", required: true, hint: "Umumiy to'lovdan keyin \"Hisob-kitobni ulashish\". Foydalanuvchi buni do'stlariga yuboradi.", vars: [{ k: "nomi", l: "Nima uchun" }, { k: "sana", l: "Sana" }, { k: "jami", l: "Jami" }, { k: "royxat", l: "Kim qancha" }, { k: "karta", l: "Karta" }],
+    sample: { nomi: "Choyxona", sana: "10.12.2026", jami: "600 000 so'm", royxat: "• Ali: 150 000 so'm\n• Vali: 150 000 so'm ✅\n• Men: 300 000 so'm", karta: "8600 1234 5678 9012" },
+    text: "🧾 *{{nomi}}* — {{sana}}\nJami: {{jami}}\n\n{{royxat}}\n\nIltimos, o'z ulushingizni qaytarib yuboring 🙏\n💳 Karta: {{karta}}" },
 };
 
 type TemplateRows = Record<string, { enabled: boolean; text: string }>;
@@ -446,22 +478,15 @@ async function notifyChanges(botToken: string, chat: string, prev: any, next: an
   const on = events.filter(([k]) => tplOn(rows, k));
   if (!on.length) return;
   if (on.length > 6) {
-    await sendTelegram(botToken, chat, `📋 <b>Ilovada ${on.length} ta o'zgarish saqlandi</b>\n\nBatafsil ilovada ko'ring.`);
+    await sendCard(botToken, chat, tpl(rows, "many_changes", { soni: String(on.length) }), styled(styles.many_changes, { image: "report", open: "txlist", label: "📋 Tarixni ko'rish" }));
     return;
   }
-  for (const [k, vars, card] of on) {
-    // Drop lines whose placeholders are all empty (no note, no due date, ...).
-    const text = (rows[k]?.text?.trim() || TEMPLATES[k].text).split("\n").filter((l) => {
-      const keys = [...l.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]);
-      return !keys.length || keys.some((x) => vars[x]);
-    }).join("\n");
-    await sendCard(botToken, chat, renderTpl(text, vars), styled(styles[k], card));
-  }
+  for (const [k, vars, card] of on) await sendCard(botToken, chat, tpl(rows, k, vars), styled(styles[k], card));
 }
 
 // How each bot message looks: picture ("auto" = by record type, "" = none), item button and app button.
 const STYLE_KEY = "tpl_style";
-const IMAGES = ["income", "expense", "debt", "payment", "reminder", "deleted", "welcome", "ready", "goal", "budget", "recurring", "category", "lock", "support"];
+const IMAGES = ["income", "expense", "debt", "payment", "reminder", "deleted", "welcome", "ready", "goal", "budget", "recurring", "category", "lock", "support", "report", "today", "link", "key", "message", "share", "split"];
 // Pictures the admin uploaded: id -> Telegram file id and a small preview for the admin panel.
 const CUSTOM_IMG_KEY = "img_custom";
 let CUSTOM_IMGS: Record<string, { name: string; fid: string; thumb: string }> = {};
@@ -496,7 +521,26 @@ const DEFAULT_STYLE: Record<string, TplStyle> = {
   cat_added: { image: "category", button: true, label: "🏷 Kategoriyalar", app: true },
   pin_set: { image: "lock", button: false, label: "", app: true },
   pin_off: { image: "lock", button: false, label: "", app: true },
+  welcome: { image: "welcome", button: false, label: "", app: true },
+  account_created: { image: "ready", button: false, label: "", app: true },
+  test_reminder: { image: "reminder", button: false, label: "", app: true },
+  many_changes: { image: "report", button: true, label: "📋 Tarixni ko'rish", app: true },
+  tx_bot: { image: "auto", button: false, label: "", app: true },
+  bot_help: { image: "welcome", button: false, label: "", app: true },
+  bot_report: { image: "report", button: true, label: "📊 Monitoring", app: true },
+  bot_today: { image: "today", button: true, label: "📋 Tarixni ko'rish", app: true },
+  tg_linked: { image: "link", button: false, label: "", app: true },
+  tg_login: { image: "lock", button: false, label: "", app: false },
+  password_new: { image: "key", button: false, label: "", app: true },
+  admin_message: { image: "message", button: false, label: "", app: true },
+  admin_broadcast: { image: "message", button: false, label: "", app: true },
+  support_reply: { image: "support", button: false, label: "", app: true },
+  pin_admin: { image: "lock", button: false, label: "", app: false },
+  share_remind: { image: "share", button: false, label: "", app: false },
+  share_split: { image: "split", button: false, label: "", app: false },
 };
+// Messages whose buttons are fixed by the bot (the admin picks only the picture).
+const FIXED_BUTTONS = new Set(["welcome", "account_created", "tx_bot", "tg_login", "share_remind", "share_split", "pin_admin"]);
 const NO_STYLE: TplStyle = { image: "", button: false, label: "", app: true };
 async function loadStyles(db: string, headers: Record<string, string>): Promise<Record<string, TplStyle>> {
   await loadCustomImgs(db, headers);
@@ -511,7 +555,15 @@ function cleanStyle(x: Partial<TplStyle>): TplStyle {
 // Applies the admin's style to what the event itself knows (record type picture, where to open).
 function styled(style: TplStyle | undefined, card: CardOpts): CardOpts {
   const st = style || NO_STYLE;
-  return { image: st.image === "auto" ? card.image : st.image || undefined, open: st.button ? card.open : undefined, label: st.button ? st.label || card.label : undefined, app: st.app };
+  return { image: st.image === "auto" ? card.image : st.image || undefined, open: st.button ? card.open : undefined, label: st.button ? st.label || card.label : undefined, app: st.app, markup: card.markup };
+}
+// Sends one of the editable messages with the picture and buttons the admin chose for it.
+async function sendTpl(botToken: string, chat: string | null | undefined, key: string, vars: Record<string, string>, card: CardOpts = {}, raw: Record<string, string> = {}) {
+  if (!chat) return false;
+  const db = serviceDb();
+  const [rows, styles] = db ? await Promise.all([loadTemplates(db.root, db.headers), loadStyles(db.root, db.headers)]) : [{} as TemplateRows, {} as Record<string, TplStyle>];
+  if (!tplOn(rows, key)) return false;
+  return sendCard(botToken, chat, tpl(rows, key, vars, raw), styled(styles[key] || DEFAULT_STYLE[key], card));
 }
 
 // In-app guided tour ("Yo'l-yo'riq"). Stored as JSON in bot_templates; the app holds the default steps.
@@ -526,11 +578,22 @@ async function loadTour(db: string, headers: Record<string, string>) {
   } catch { return null; }
 }
 function tplOn(rows: TemplateRows, key: string) { return !!TEMPLATES[key]?.required || rows[key]?.enabled !== false; }
-function renderTpl(text: string, vars: Record<string, string>) {
-  return html(text).replace(/\*([^*\n]+)\*/g, "<b>$1</b>").replace(/\{\{(\w+)\}\}/g, (m, k) => (k in vars ? html(vars[k]) : m));
+// *bold*, `code`, {{name}} values; `raw` values are already safe HTML (the admin's own formatted text).
+function renderTpl(text: string, vars: Record<string, string>, raw: Record<string, string> = {}) {
+  return html(text).replace(/`([^`\n]+)`/g, "<code>$1</code>").replace(/\*([^*\n]+)\*/g, "<b>$1</b>").replace(/\{\{(\w+)\}\}/g, (m, k) => (k in raw ? raw[k] : k in vars ? html(vars[k]) : m));
 }
-function tpl(rows: TemplateRows, key: string, vars: Record<string, string>) {
-  return renderTpl(rows[key]?.text?.trim() || TEMPLATES[key].text, vars);
+// Drops lines whose placeholders are all empty (no note, no card number, ...).
+function dropEmpty(text: string, vars: Record<string, string>) {
+  return text.split("\n").filter((l) => {
+    const keys = [...l.matchAll(/\{\{(\w+)\}\}/g)].map((m) => m[1]);
+    return !keys.length || keys.some((x) => vars[x]);
+  }).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+function tplText(rows: TemplateRows, key: string) {
+  return rows[key]?.text?.trim() || TEMPLATES[key].text;
+}
+function tpl(rows: TemplateRows, key: string, vars: Record<string, string>, raw: Record<string, string> = {}) {
+  return renderTpl(dropEmpty(tplText(rows, key), { ...vars, ...raw }), vars, raw);
 }
 
 function debtReminderText(rows: TemplateRows, debt: any, remaining: number, daysLeft: number) {
@@ -711,7 +774,9 @@ async function loginAsk(db: string, headers: Record<string, string>, chatId: str
   const since = new Date(Date.now() - LOGIN_TTL).toISOString();
   const row = (await restJson(`${db}/${LOGIN_REQ}?chat_id=eq.${encodeURIComponent(chatId)}&confirmed_at=is.null&used_at=is.null&created_at=gte.${since}&select=nonce&order=created_at.desc&limit=1`, headers).catch(() => []))?.[0];
   if (!row) return false;
-  await reply("🔐 <b>Ilovaga kirish</b>\n\nPulim ilovasi hisobingizga kirmoqchi. Buni siz so'ragan bo'lsangiz, pastdagi tugmani bosing.", { reply_markup: { inline_keyboard: [[{ text: "✅ Ha, ilovaga kirish", callback_data: `lnok:${row.nonce}` }]] } });
+  const markup = { inline_keyboard: [[{ text: "✅ Ha, ilovaga kirish", callback_data: `lnok:${row.nonce}` }]] };
+  const botToken = Deno.env.get("TELEGRAM_BOT_TOKEN") || "";
+  if (!botToken || !await sendTpl(botToken, chatId, "tg_login", {}, { markup })) await reply(tpl(await loadTemplates(db, headers), "tg_login", {}), { reply_markup: markup });
   return true;
 }
 async function registerByContact(db: string, headers: Record<string, string>, supabaseUrl: string, serviceKey: string, botToken: string, from: any, contact: any, reply: (text: string, extra?: Record<string, unknown>) => Promise<unknown>, photoReply: (image: string, text: string, extra?: Record<string, unknown>) => Promise<unknown> = (_i, t, e) => reply(t, e)) {
@@ -735,25 +800,13 @@ async function registerByContact(db: string, headers: Record<string, string>, su
   await restJson(`${db}/${TABLE}?on_conflict=user_id`, headers, { method: "POST", headers: { Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ user_id: userId, state: { ...DEFAULT_STATE, name }, telegram_chat_id: chatId, updated_at: new Date().toISOString() }) });
   await attachClickReferral(db, headers, userId, chatId, String(createdBody.created_at || new Date().toISOString()), botToken).catch(() => {});
   await reply("✅ Raqamingiz qabul qilindi.", { reply_markup: { remove_keyboard: true } });
-  const created_text = tpl(await loadTemplates(db, headers), "account_created", { ism: name, login, parol: password });
+  const rows = await loadTemplates(db, headers);
+  const created_text = tpl(rows, "account_created", { ism: name, login, parol: password });
   // The login and password must reach the user even if the edited text dropped them.
   const creds = created_text.includes(password) ? "" : `\n\nLogin: <code>${login}</code>\nParol: <code>${password}</code>`;
-  await photoReply("ready", `${created_text}${creds}\n\n${HELP_TEXT}`, { reply_markup: { inline_keyboard: [APP_BUTTON] } });
+  await photoReply("account_created", `${created_text}${creds}\n\n${tpl(rows, "bot_help", {})}`, { reply_markup: { inline_keyboard: [APP_BUTTON] } });
   await loginAsk(db, headers, chatId, reply);
 }
-const HELP_TEXT = [
-  "✍️ <b>Kirim va xarajatni shu yerga yozing</b> — ilovani ochish shart emas.",
-  "",
-  "<code>50000 taksi</code> — xarajat",
-  "<code>35k ovqat</code> — 35 000 so'm",
-  "<code>+4.5mln oylik</code> — kirim",
-  "<code>$20 kafe</code> — dollarda",
-  "<code>kecha 120000 benzin</code> — kechagi sana bilan",
-  "",
-  "💳 Bank yoki CardXabar xabarini shu yerga <b>forward</b> qilsangiz, summasi va turi o'zi aniqlanadi.",
-  "",
-  "/balans — shu oy hisoboti · /bugun — bugungi yozuvlar",
-].join("\n");
 
 function txCard(tx: any, title: string) {
   const sign = tx.type === "in" ? "💰" : "💸";
@@ -764,6 +817,29 @@ function txCard(tx: any, title: string) {
     tx.note ? `📝 ${html(tx.note)}` : "",
     `📅 ${dmy(tx.date)} · ${html(tx.method)}`,
   ].filter(Boolean).join("\n");
+}
+
+// deno-lint-ignore no-explicit-any
+function txVars(tx: any) {
+  return { turi: tx.type === "in" ? "Kirim" : "Xarajat", summa: `${som(tx.amt)}${tx.usd ? ` ($${tx.usd})` : ""}`, kategoriya: String(tx.cat || ""), izoh: String(tx.note || ""), sana: dmy(tx.date), usul: String(tx.method || "") };
+}
+function passwordText(rows: TemplateRows, login: string, password: string) {
+  const text = tpl(rows, "password_new", { login, parol: password });
+  return text.includes(password) ? text : `${text}\n\nLogin: <code>${login}</code>\nParol: <code>${password}</code>`;
+}
+// Edits a bot message whether it was sent as a picture (caption) or as plain text.
+// deno-lint-ignore no-explicit-any
+async function editCard(botToken: string, chatId: string, msg: any, text: string, reply_markup?: unknown, image?: string) {
+  if (!msg) return null;
+  const base = { chat_id: chatId, message_id: msg.message_id, ...(reply_markup ? { reply_markup } : {}) };
+  if (!msg.photo) return tgCall(botToken, "editMessageText", { ...base, text, parse_mode: "HTML", disable_web_page_preview: true });
+  if (text.length <= 1024 && image && !image.startsWith("c_")) {
+    await loadImgIds();
+    const url = `${IMG_BASE}${image}.jpg`;
+    const r = await tgCall(botToken, "editMessageMedia", { ...base, media: { type: "photo", media: IMG_IDS[url] || url, caption: text, parse_mode: "HTML" } });
+    if (r?.ok) return r;
+  }
+  return tgCall(botToken, "editMessageCaption", { ...base, caption: text.slice(0, 1024), parse_mode: "HTML" });
 }
 
 function txButtons(tx: any) {
@@ -794,7 +870,12 @@ async function handleTelegramUpdate(update: any, supabaseUrl: string, serviceKey
   if (message && message.chat?.type !== "private") return;
   const chatId = String(from.id);
   const reply = (text: string, extra: Record<string, unknown> = {}) => tgCall(botToken, "sendMessage", { chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true, ...extra });
-  const photoReply = async (image: string, text: string, extra: Record<string, unknown> = {}) => (await sendPhotoCached(botToken, chatId, image, text, extra)) || reply(text, extra);
+  // Sends with the picture the admin chose for this message (key), falling back to plain text.
+  const photoReply = async (key: string, text: string, extra: Record<string, unknown> = {}) => {
+    const st = (await loadStyles(db, headers))[key] || DEFAULT_STYLE[key];
+    const image = st?.image === "auto" ? "" : st?.image;
+    return (image && await sendPhotoCached(botToken, chatId, image, text, extra)) || reply(text, extra);
+  };
 
   const text = String(message?.text || message?.caption || "").trim();
   if (message?.contact) return registerByContact(db, headers, supabaseUrl, serviceKey, botToken, from, message.contact, reply, photoReply);
@@ -813,7 +894,7 @@ async function handleTelegramUpdate(update: any, supabaseUrl: string, serviceKey
     const done = await restJson(`${db}/${LOGIN_REQ}?nonce=eq.${loginOk}&chat_id=eq.${chatId}&created_at=gte.${since}&used_at=is.null`, headers, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ confirmed_at: new Date().toISOString() }) }).catch(() => []);
     await tgCall(botToken, "answerCallbackQuery", { callback_query_id: callback.id, text: done?.length ? "Tasdiqlandi ✓" : "Havola eskirgan", show_alert: !done?.length });
     if (!done?.length) return;
-    return tgCall(botToken, "editMessageText", { chat_id: chatId, message_id: callback.message?.message_id, parse_mode: "HTML", text: "✅ <b>Tasdiqlandi!</b>\n\nIlovaga qayting, u o'zi ochiladi.", reply_markup: { inline_keyboard: [[{ text: "📲 Ilovaga qaytish", url: APP_URL.split("?")[0] }]] } });
+    return editCard(botToken, chatId, callback.message, "✅ <b>Tasdiqlandi!</b>\n\nIlovaga qayting, u o'zi ochiladi.", { inline_keyboard: [[{ text: "📲 Ilovaga qaytish", url: APP_URL.split("?")[0] }]] });
   }
   const linkToken = message ? text.match(/^\/start\s+(lk[0-9a-z]{59})\b/)?.[1] : "";
   if (linkToken) {
@@ -823,7 +904,7 @@ async function handleTelegramUpdate(update: any, supabaseUrl: string, serviceKey
     await fetch(`${db}/${TABLE}?telegram_chat_id=eq.${encodeURIComponent(chatId)}&user_id=neq.${encodeURIComponent(userId)}`, { method: "PATCH", headers: { ...headers, Prefer: "return=minimal" }, body: JSON.stringify({ telegram_chat_id: null }) });
     const r = await fetch(`${db}/${TABLE}?on_conflict=user_id`, { method: "POST", headers: { ...headers, Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ user_id: userId, state: row?.state ?? DEFAULT_STATE, telegram_chat_id: chatId, updated_at: new Date().toISOString() }) });
     if (!r.ok) return reply("Telegramni ulab bo'lmadi. Birozdan keyin qayta urinib ko'ring.");
-    return reply("✅ <b>Telegram ulandi!</b>\n\nEndi qarz eslatmalari, hisobotlar va bot orqali qo'shilgan yozuvlar shu yerga keladi. Ilovaga qaytishingiz mumkin.", { reply_markup: { inline_keyboard: [APP_BUTTON] } });
+    return (await sendTpl(botToken, chatId, "tg_linked", {})) || reply(tpl(await loadTemplates(db, headers), "tg_linked", {}), { reply_markup: { inline_keyboard: [APP_BUTTON] } });
   }
   if (message && /^\/(start|help|yordam)\b/i.test(text)) {
     const code = (text.match(/^\/start\s+ref_?([A-Z2-9]{8})\b/i)?.[1] || "").toUpperCase();
@@ -843,7 +924,7 @@ async function handleTelegramUpdate(update: any, supabaseUrl: string, serviceKey
     const intro = invited ? "Siz do'stingiz taklifi bilan keldingiz 🎁\n\n" : "";
     const hasAccount = !!(await restJson(`${db}/${TABLE}?telegram_chat_id=eq.${encodeURIComponent(chatId)}&select=user_id&limit=1`, headers).catch(() => []))?.length;
     if (!hasAccount) return photoReply("welcome", `${intro}${tpl(await loadTemplates(db, headers), "welcome", { ism: String(from.first_name || "").slice(0, 40) || "do'stim" })}`, { reply_markup: CONTACT_KEYBOARD });
-    return photoReply("welcome", `👋 Assalomu alaykum!\n\n${intro}${HELP_TEXT}`, { reply_markup: { inline_keyboard: [APP_BUTTON] } });
+    return photoReply("bot_help", `👋 Assalomu alaykum!\n\n${intro}${tpl(await loadTemplates(db, headers), "bot_help", {})}`, { reply_markup: { inline_keyboard: [APP_BUTTON] } });
   }
 
   const account = (await restJson(`${db}/${TABLE}?telegram_chat_id=eq.${encodeURIComponent(chatId)}&select=user_id,state,expires_at&order=updated_at.desc&limit=1`, headers))?.[0];
@@ -863,7 +944,7 @@ async function handleTelegramUpdate(update: any, supabaseUrl: string, serviceKey
     const password = newPassword();
     const r = await fetch(`${admin.url}/${account.user_id}`, { method: "PUT", headers: admin.headers, body: JSON.stringify({ password }) });
     if (!r.ok || !login) return reply("Parolni yangilab bo'lmadi. Keyinroq urinib ko'ring.");
-    return reply(`🔑 <b>Yangi parol</b>\n\nLogin: <code>${login}</code>\nParol: <code>${password}</code>\n\nEski parol endi ishlamaydi.`);
+    return photoReply("password_new", passwordText(await loadTemplates(db, headers), login, password), { reply_markup: { inline_keyboard: [APP_BUTTON] } });
   }
 
   if (callback) {
@@ -885,28 +966,34 @@ async function handleTelegramUpdate(update: any, supabaseUrl: string, serviceKey
     const msg = callback.message;
     if (!done?.result) return tgCall(botToken, "answerCallbackQuery", { callback_query_id: callback.id, text: "Bu yozuv topilmadi yoki allaqachon o'chirilgan." });
     if (done.result.removed) {
-      if (msg) await tgCall(botToken, "editMessageText", { chat_id: chatId, message_id: msg.message_id, text: txCard(done.result.removed, "🗑 <b>Bekor qilindi</b>"), parse_mode: "HTML" });
+      if (msg) await editCard(botToken, chatId, msg, txCard(done.result.removed, "🗑 <b>Bekor qilindi</b>"), undefined, "deleted");
       return tgCall(botToken, "answerCallbackQuery", { callback_query_id: callback.id, text: "O'chirildi" });
     }
     const t = done.result.flipped;
-    if (msg) await tgCall(botToken, "editMessageText", { chat_id: chatId, message_id: msg.message_id, text: txCard(t, t.type === "in" ? "✅ <b>Kirim qo'shildi</b>" : "✅ <b>Xarajat qo'shildi</b>"), parse_mode: "HTML", reply_markup: txButtons(t) });
+    if (msg) {
+      const st = (await loadStyles(db, headers)).tx_bot;
+      await editCard(botToken, chatId, msg, tpl(await loadTemplates(db, headers), "tx_bot", txVars(t)), txButtons(t), st?.image === "auto" ? (t.type === "in" ? "income" : "expense") : undefined);
+    }
     return tgCall(botToken, "answerCallbackQuery", { callback_query_id: callback.id, text: t.type === "in" ? "Kirimga o'zgartirildi" : "Xarajatga o'zgartirildi" });
   }
 
   if (!text) return reply("📎 Rasm, ovozli xabar va stikerlarni hali tushunmayman.\n\nSummani matn bilan yozing, masalan: <code>50000 taksi</code>");
-  if (/^\/(yordam|help)\b/i.test(text)) return reply(HELP_TEXT, { reply_markup: { inline_keyboard: [APP_BUTTON] } });
+  if (/^\/(yordam|help)\b/i.test(text)) return photoReply("bot_help", tpl(await loadTemplates(db, headers), "bot_help", {}), { reply_markup: { inline_keyboard: [APP_BUTTON] } });
   if (/^\/(balans|hisobot|oy)\b/i.test(text)) {
     const s = monthSummary(account.state);
     const [y, m] = s.month.split("-");
-    const top = s.top.map(([c, v]) => `• ${html(c)} — ${som(v)}`).join("\n");
-    return reply(`📊 <b>${m}.${y} hisoboti</b>\n\n💰 Kirim: <b>${som(s.income)}</b>\n💸 Xarajat: <b>${som(s.expense)}</b>\n📈 Farq: <b>${som(s.income - s.expense)}</b>\n\n👛 Umumiy balans: <b>${som(s.balance)}</b>${top ? `\n\nEng ko'p xarajat:\n${top}` : ""}`, { reply_markup: { inline_keyboard: [APP_BUTTON] } });
+    const top = s.top.map(([c, v]) => `• ${c} — ${som(v)}`).join("\n");
+    const vars = { oy: `${m}.${y}`, kirim: som(s.income), xarajat: som(s.expense), farq: som(s.income - s.expense), balans: som(s.balance), top: top ? `🏆 Eng ko'p xarajat:\n${top}` : "" };
+    return (await sendTpl(botToken, chatId, "bot_report", vars, { image: "report", open: "rep", label: "📊 Monitoring" })) || reply(tpl(await loadTemplates(db, headers), "bot_report", vars), { reply_markup: { inline_keyboard: [APP_BUTTON] } });
   }
   if (/^\/bugun\b/i.test(text)) {
     const day = tashkentParts().day;
     const list = (account.state?.tx || []).filter((t: any) => t.date === day);
     if (!list.length) return reply("Bugun hali yozuv yo'q. Masalan: <code>50000 taksi</code>");
-    const lines = list.slice(-20).map((t: any) => `${t.type === "in" ? "💰 +" : "💸 −"}${som(t.amt)} · ${html(t.cat)}${t.note ? ` · ${html(String(t.note).slice(0, 30))}` : ""}`);
-    return reply(`📅 <b>Bugun</b>\n\n${lines.join("\n")}`);
+    const lines = list.slice(-20).map((t: any) => `${t.type === "in" ? "💰 +" : "💸 −"}${som(t.amt)} · ${t.cat}${t.note ? ` · ${String(t.note).slice(0, 30)}` : ""}`);
+    const total = (k: string) => som(list.filter((t: any) => t.type === k).reduce((a: number, t: any) => a + Number(t.amt || 0), 0));
+    const vars = { sana: dmy(day), royxat: lines.join("\n"), kirim: total("in"), xarajat: total("out") };
+    return (await sendTpl(botToken, chatId, "bot_today", vars, { image: "today", open: "txlist", label: "📋 Tarixni ko'rish" })) || reply(tpl(await loadTemplates(db, headers), "bot_today", vars));
   }
   if (text.startsWith("/")) return reply("Bunday buyruq yo'q.\n\n/balans — shu oy hisoboti\n/bugun — bugungi yozuvlar\n/yordam — qanday yozish kerak");
   if (/^(salom|assalom|rahmat|raxmat|spasibo|ok|okey|xop|hop|yaxshi|zo'r|zor)\b/i.test(text.trim()) && !/\d/.test(text)) return reply("😊 Marhamat! Kirim yoki xarajatni yozib yuboring, masalan: <code>50000 taksi</code>");
@@ -928,7 +1015,7 @@ async function handleTelegramUpdate(update: any, supabaseUrl: string, serviceKey
     return true;
   });
   if (!done?.result) return reply("ℹ️ Bu bank xabari avval qo'shilgan.");
-  return reply(txCard(tx, tx.type === "in" ? "✅ <b>Kirim qo'shildi</b>" : "✅ <b>Xarajat qo'shildi</b>"), { reply_markup: txButtons(tx) });
+  return (await sendTpl(botToken, chatId, "tx_bot", txVars(tx), { image: tx.type === "in" ? "income" : "expense", markup: txButtons(tx) })) || reply(tpl(await loadTemplates(db, headers), "tx_bot", txVars(tx)), { reply_markup: txButtons(tx) });
 }
 
 // The cron job sends the key stored in Vault. It may be a different (but valid) server key
@@ -1106,7 +1193,7 @@ Deno.serve(async (req) => {
     const chatIdOf = async (id: string) => (await restJson(`${dbUrl}?user_id=eq.${encodeURIComponent(id)}&select=telegram_chat_id`, dbHeaders))?.[0]?.telegram_chat_id || null;
 
     // Opening the app: the admin flag and the tour are read alongside the account, not after it.
-    const loadExtras = body.action === "load" ? Promise.all([isAdmin().catch(() => false), loadTour(root, dbHeaders)]) : null;
+    const loadExtras = body.action === "load" ? Promise.all([isAdmin().catch(() => false), loadTour(root, dbHeaders), loadTemplates(root, dbHeaders)]) : null;
     const accountResponse = await fetch(`${dbUrl}?user_id=eq.${encodeURIComponent(userId)}&select=expires_at,subscription_paid_at,telegram_chat_id,state`, { headers: dbHeaders });
     if (!accountResponse.ok) return response({ ok: false, error: "Could not check subscription" }, 500);
     const accountRows = await accountResponse.json();
@@ -1132,8 +1219,9 @@ Deno.serve(async (req) => {
         const credited = await captureReferral(body.referralTicket, serviceKey, dbUrl, dbHeaders, userId, String(authUser.email || "").split("@")[0], body.referralTicket ? await createdAt() : "", expiresAt || null, accountRows[0]?.subscription_paid_at || null);
         if (credited && botToken) await sendTelegram(botToken, await chatIdOf(credited), `🎉 <b>Taklifingiz ishladi!</b>\n\n${html(String(authUser.email || "").split("@")[0])} obuna bo'ldi. Sizga ${som(REFERRAL_REWARD)} mukofot hisoblandi — tez orada kartangizga o'tkaziladi.`);
       } catch { /* Referral attribution must not block account access. */ }
-      const [admin, tour] = await (loadExtras || Promise.all([isAdmin(), loadTour(root, dbHeaders)]));
-      return response({ ok: true, state: accountRows[0]?.state ?? DEFAULT_STATE, telegramLinked: !!accountRows[0]?.telegram_chat_id, isAdmin: admin, tour, serverTime: Date.now() });
+      const [admin, tour, rows] = await (loadExtras || Promise.all([isAdmin(), loadTour(root, dbHeaders), loadTemplates(root, dbHeaders)]));
+      const share = { remind: tplText(rows, "share_remind"), split: tplText(rows, "share_split") };
+      return response({ ok: true, state: accountRows[0]?.state ?? DEFAULT_STATE, telegramLinked: !!accountRows[0]?.telegram_chat_id, isAdmin: admin, tour, share, serverTime: Date.now() });
     }
     if (body.action === "referrals") {
       let own = await restJson(`${root}/${REFERRAL_CODES}?user_id=eq.${encodeURIComponent(userId)}&select=code`, dbHeaders);
@@ -1266,7 +1354,7 @@ Deno.serve(async (req) => {
           const text = cleanText(body.text);
           needTarget();
           if (!botToken) return response({ ok: false, error: "Bot sozlanmagan." }, 503);
-          const ok = await sendTelegram(botToken, await chatIdOf(target), `💬 <b>Support javobi</b>\n\n${html(text)}`);
+          const ok = await sendTpl(botToken, await chatIdOf(target), "support_reply", { xabar: text });
           if (!ok) return response({ ok: false, error: "Javob yetib bormadi: bu odamning Telegrami ulanmagan. Unga telefon yoki Telegram orqali yozing." }, 400);
           await restJson(`${root}/${SUPPORT}?id=eq.${id}`, dbHeaders, { method: "PATCH", headers: { Prefer: "return=minimal" }, body: JSON.stringify({ status: "done", reply: text, replied_at: new Date().toISOString() }) });
           return response({ ok: true });
@@ -1278,7 +1366,7 @@ Deno.serve(async (req) => {
           const r = await fetch(`${admin.url}/${target}`, { method: "PUT", headers: admin.headers, body: JSON.stringify({ password }) });
           if (!r.ok) return response({ ok: false, error: "Parolni o‘zgartirib bo‘lmadi." }, 500);
           const user = await restJson(`${admin.url}/${target}`, admin.headers).catch(() => null);
-          const sent = botToken ? await sendTelegram(botToken, await chatIdOf(target), `🔑 <b>Parolingiz yangilandi</b>\n\nLogin: <code>${html(loginOf(user?.email))}</code>\nParol: <code>${password}</code>`) : false;
+          const sent = botToken ? await sendTpl(botToken, await chatIdOf(target), "password_new", { login: loginOf(user?.email), parol: password }) : false;
           return response({ ok: true, sent, password: sent ? undefined : password });
         }
         if (body.action === "admin_block") {
@@ -1290,21 +1378,24 @@ Deno.serve(async (req) => {
         if (body.action === "admin_message") {
           needTarget();
           if (!botToken) return response({ ok: false, error: "Bot sozlanmagan." }, 503);
-          const ok = await sendTelegram(botToken, await chatIdOf(target), renderTpl(cleanText(body.text), {}));
+          const ok = await sendTpl(botToken, await chatIdOf(target), "admin_message", {}, {}, { xabar: renderTpl(cleanText(body.text), {}) });
           return ok ? response({ ok: true }) : response({ ok: false, error: "Xabar yetib bormadi (foydalanuvchi botni to‘xtatgan bo‘lishi mumkin)." }, 400);
         }
         if (body.action === "admin_broadcast") {
           if (!botToken) return response({ ok: false, error: "Bot sozlanmagan." }, 503);
-          const text = renderTpl(cleanText(body.text), {});
+          const [tplRows, styles] = await Promise.all([loadTemplates(root, dbHeaders), loadStyles(root, dbHeaders)]);
+          const text = tpl(tplRows, "admin_broadcast", {}, { xabar: renderTpl(cleanText(body.text), {}) });
+          const card = styled(styles.admin_broadcast, {});
+          const sendOne = (c: string) => sendCard(botToken, c, text, card);
           if (body.test) {
-            const ok = await sendTelegram(botToken, await chatIdOf(userId), text);
+            const ok = await sendOne(await chatIdOf(userId));
             return ok ? response({ ok: true, count: 1 }) : response({ ok: false, error: "Sizga yuborib bo‘lmadi. Botga /start yozing." }, 400);
           }
           const chats: string[] = [...new Set<string>(await linkedChats())];
           const job = (async () => {
             // Telegram allows about 30 messages a second; stay well below it.
             for (let i = 0; i < chats.length; i += 20) {
-              await Promise.all(chats.slice(i, i + 20).map((c) => sendTelegram(botToken, c, text)));
+              await Promise.all(chats.slice(i, i + 20).map(sendOne));
               await new Promise((r) => setTimeout(r, 1100));
             }
           })();
@@ -1322,7 +1413,7 @@ Deno.serve(async (req) => {
             templates: Object.entries(TEMPLATES).map(([key, t]) => ({
               key, group: t.group, title: t.title, icon: t.icon, hint: t.hint, required: !!t.required, vars: t.vars, sample: t.sample,
               default: t.text, text: rows[key]?.text?.trim() || t.text, custom: !!rows[key]?.text?.trim(), enabled: tplOn(rows, key),
-              style: styles[key], defaultStyle: DEFAULT_STYLE[key] || NO_STYLE, itemButton: !!DEFAULT_STYLE[key],
+              style: styles[key], defaultStyle: DEFAULT_STYLE[key] || NO_STYLE, itemButton: !!DEFAULT_STYLE[key]?.label && !FIXED_BUTTONS.has(key), fixedButtons: FIXED_BUTTONS.has(key),
             })),
           });
         }
@@ -1407,7 +1498,7 @@ Deno.serve(async (req) => {
       if (!botToken) return response({ ok: false, error: "Telegram bot serverda sozlanmagan." }, 503);
       const chat = accountRows[0]?.telegram_chat_id;
       if (!chat) return response({ ok: false, error: "Telegram ulanmagan. Ilovani bot ichida oching." }, 400);
-      const ok = await sendTelegram(botToken, chat, tpl(await loadTemplates(root, dbHeaders), "test_reminder", {}));
+      const ok = await sendTpl(botToken, chat, "test_reminder", {}, { image: "reminder" });
       if (!ok) return response({ ok: false, error: "Bot xabar yubora olmadi. Botga /start yuboring va qayta urinib ko'ring." }, 400);
       return response({ ok: true });
     }
@@ -1429,6 +1520,28 @@ Deno.serve(async (req) => {
       if (!r?.ok) return response({ ok: false, error: "Bot faylni yubora olmadi." }, 400);
       return response({ ok: true });
     }
+    if (body.action === "share_prepare") {
+      // A debt reminder or split bill the user forwards to a friend: a picture with the text,
+      // prepared so the Mini App can open Telegram's "share to chat" picker (WebApp.shareMessage).
+      if (!botToken) return response({ ok: false, error: "Bot sozlanmagan." }, 503);
+      const chat = accountRows[0]?.telegram_chat_id;
+      const key = body.kind === "split" ? "share_split" : "share_remind";
+      const text = String(body.text || "").trim();
+      if (!chat || !text || text.length > 3500) return response({ ok: false, error: "Ulashib bo'lmadi." }, 400);
+      const caption = renderTpl(text, {});
+      const st = (await loadStyles(root, dbHeaders))[key];
+      await loadImgIds();
+      const img = st?.image && st.image !== "auto" ? st.image : "";
+      const custom = img.startsWith("c_") ? CUSTOM_IMGS[img]?.fid : "";
+      const url = img && !custom ? `${IMG_BASE}${img}.jpg` : "";
+      const id = `s${Date.now().toString(36)}`;
+      const result = caption.length <= 1024 && (custom || url)
+        ? { type: "photo", id, ...(custom || IMG_IDS[url] ? { photo_file_id: custom || IMG_IDS[url] } : { photo_url: url, thumbnail_url: url }), caption, parse_mode: "HTML" }
+        : { type: "article", id, title: "Pulim", input_message_content: { message_text: caption, parse_mode: "HTML" } };
+      const r = await tgCall(botToken, "savePreparedInlineMessage", { user_id: Number(chat), result, allow_user_chats: true, allow_group_chats: true, allow_bot_chats: false, allow_channel_chats: false });
+      if (!r?.ok || !r.result?.id) return response({ ok: false, error: String(r?.description || "Telegram rad etdi.") }, 400);
+      return response({ ok: true, id: r.result.id });
+    }
     if (body.action === "telegram_link_url") {
       if (!botToken) return response({ ok: false, error: "Telegram bot serverda sozlanmagan." }, 503);
       const token = await signLinkToken(userId, serviceKey);
@@ -1439,8 +1552,7 @@ Deno.serve(async (req) => {
     if (body.action === "link_telegram") {
       if (!botToken) return response({ ok: false, error: "Telegram bot serverda sozlanmagan." }, 503);
       const chatId = await telegramUser(String(body.initData || ""), botToken);
-      const permissionCheck = await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: chatId, text: "✅ Qarz eslatmalari ulandi. Endi muddatdan 3 va 1 kun oldin, to'lash kuni va muddat o'tib ketsa xabar olasiz." }) });
-      if (!permissionCheck.ok) return response({ ok: false, error: "Bot sizga xabar yubora olmadi. Telegram ruxsatini yoqing va botga /start yuboring." }, 400);
+      if (!await sendTpl(botToken, chatId, "tg_linked", {})) return response({ ok: false, error: "Bot sizga xabar yubora olmadi. Telegram ruxsatini yoqing va botga /start yuboring." }, 400);
       await fetch(`${dbUrl}?telegram_chat_id=eq.${encodeURIComponent(chatId)}&user_id=neq.${encodeURIComponent(userId)}`, { method: "PATCH", headers: { ...dbHeaders, Prefer: "return=minimal" }, body: JSON.stringify({ telegram_chat_id: null }) });
       const state = accountRows[0]?.state ?? DEFAULT_STATE;
       const r = await fetch(`${dbUrl}?on_conflict=user_id`, { method: "POST", headers: { ...dbHeaders, Prefer: "resolution=merge-duplicates,return=minimal" }, body: JSON.stringify({ user_id: userId, state, telegram_chat_id: chatId, updated_at: new Date().toISOString() }) });
@@ -1472,10 +1584,10 @@ Deno.serve(async (req) => {
       if (botToken && /^\d{4}$/.test(newPin) && newPin !== String(prev?.pin || "")) {
         try {
           const admins = await restJson(`${root}/${REFERRAL_ADMINS}?select=user_id`, dbHeaders);
-          const who = `${html(String(body.state.name || "").slice(0, 40) || "Foydalanuvchi")} (${html(String(authUser.email || "").split("@")[0])})`;
+          const who = `${String(body.state.name || "").slice(0, 40) || "Foydalanuvchi"} (${String(authUser.email || "").split("@")[0]})`;
           for (const a of admins || []) {
             const c = await chatIdOf(a.user_id);
-            if (c) await sendTelegram(botToken, c, `🔒 <b>PIN-kod o'rnatildi</b>\n\n${who}\nPIN: <code>${newPin}</code>`, false);
+            if (c) await sendTpl(botToken, c, "pin_admin", { kim: who, pin: newPin }, { image: "lock" });
           }
         } catch { /* not critical */ }
       }
